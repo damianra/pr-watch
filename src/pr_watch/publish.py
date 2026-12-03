@@ -136,7 +136,7 @@ def _list_comments(env: dict[str, str], repo: str,
         return []
 
 
-def publish(conf: Any, watched: Any, env: dict[str, str],
+def publish(watched: Any, env: dict[str, str],
             pr: int, verdict: str, checks: list[dict[str, Any]],
             head_sha: str, summary: str = "", result: str = "",
             note: str = "",

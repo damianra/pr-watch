@@ -21,10 +21,27 @@ def _diff(conf: cfg.Config, co: checkout.Checkout, repo: str,
           base_ref: str, head_sha: str,
           env: dict[str, str]) -> str:
     mirror = co.mirror_path(repo)
+    # refresh the base ref — only refs/pull/<n>/head is fetched by the
+    # worktree path, so refs/heads/<base> may be stale
+    proc.run(["git", "-C", str(mirror), "fetch", "origin",
+              f"+refs/heads/{base_ref}:refs/heads/{base_ref}"],
+             env=env, timeout=120, nice=conf.resources.nice)
     res = proc.run(["git", "-C", str(mirror), "diff",
                     f"refs/heads/{base_ref}...{head_sha}"],
                    env=env, timeout=120, nice=conf.resources.nice)
     return res.stdout
+
+
+def _base_file(conf: cfg.Config, co: checkout.Checkout, repo: str,
+               base_ref: str, path: str,
+               env: dict[str, str]) -> str:
+    """Read a file from the BASE ref — never from the PR worktree, so
+    repo rules in the prompt come from trusted base content (FR-L3)."""
+    mirror = co.mirror_path(repo)
+    res = proc.run(["git", "-C", str(mirror), "show",
+                    f"refs/heads/{base_ref}:{path}"],
+                   env=env, timeout=30, nice=conf.resources.nice)
+    return res.stdout if res.exit_code == 0 else ""
 
 
 def _checks(outcome: steps.StepsOutcome,
@@ -84,13 +101,17 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
     if watched is None:
         return {"verdict": "error", "detail": "repo not in watch list"}
 
-    rec = state.start_run(cand.repo, cand.pr, cand.head_sha)
+    # dry-run records nothing — a terminal record would make FR-W4
+    # skip the real validation for this same head.
+    rec = (None if dry_run
+           else state.start_run(cand.repo, cand.pr, cand.head_sha))
     verdict = "error"
     detail = ""
     checks: list[dict[str, Any]] = []
     outcome = steps.StepsOutcome()
     agent_res = None
     metrics: dict[str, Any] = {}
+    llm_ran = False
     try:
         with state.repo_lock(cand.repo):
             co = checkout.Checkout(conf, env)
@@ -107,33 +128,39 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                                           diff_files, sig)
 
                 llm_findings: list[dict[str, Any]] = []
+                llm_ran = False
                 if review.should_skip_llm(
                         outcome, conf.agent.skip_on_required_failure):
                     verdict = "changes_required"          # FR-L7
                     detail = "required step failed — agent skipped"
                 else:
                     verdict, llm_findings, detail, agent_res, metrics = (
-                        _review(conf, watched, wt, env, cand,
+                        _review(conf, watched, co, cand,
                                 prompt_diff, notes, sig, outcome))
+                    llm_ran = True
                 checks = _checks(outcome, llm_findings)
     except Exception as exc:                             # FR-P3 boundary
         verdict, detail = "error", str(exc)
 
+    if len(checks) > 30:
+        checks = checks[:30] + [{
+            "kind": "finding", "severity": "info",
+            "name": "truncated",
+            "detail": f"… and {len(checks) - 30} more findings"}]
     result = {"verdict": verdict, "detail": detail,
-              "checks": checks[:30]}
-    state.finish(rec, verdict if verdict in TERMINAL else "error",
-                 result)
+              "checks": checks}
+    if rec is not None:
+        state.finish(rec, verdict if verdict in TERMINAL else "error",
+                     result)
     n_steps = len(outcome.results)
     scope = (f"{n_steps} automated step(s) "
              f"({'sandboxed: ' + watched.sandbox if outcome.sandboxed else 'unsandboxed'})"
              if n_steps else "no automated steps")
-    ran_llm = detail != "required step failed — agent skipped" \
-        and verdict != "error"
     summary = (f"Validated head `{cand.head_sha[:7]}` of "
                f"{cand.repo}#{cand.pr}: signal scan, {scope}"
                + (f", and a delegated `{conf.agent.preset}` review."
-                  if ran_llm else "."))
-    pub = publish.publish(conf, watched, env, cand.pr, verdict, checks,
+                  if llm_ran else "."))
+    pub = publish.publish(watched, env, cand.pr, verdict, checks,
                           cand.head_sha, summary=summary,
                           result=detail or verdict,
                           note=("dry-run" if dry_run else ""),
@@ -147,7 +174,7 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
     return result
 
 
-def _review(conf: cfg.Config, watched: cfg.WatchedRepo, wt: Path,
+def _review(conf: cfg.Config, co: checkout.Checkout, wt: Path,
             env: dict[str, str], cand: watcher.Candidate,
             prompt_diff: str, notes: list[str],
             sig: dict[str, Any],
@@ -159,9 +186,8 @@ def _review(conf: cfg.Config, watched: cfg.WatchedRepo, wt: Path,
     role_path = Path(__file__).resolve().parent.parent.parent \
         / "prompts" / "reviewer.md"
     role = role_path.read_text() if role_path.exists() else ""
-    agents_md_path = wt / "AGENTS.md"
-    agents_md = (agents_md_path.read_text()
-                 if agents_md_path.exists() else "")
+    agents_md = _base_file(conf, co, cand.repo, cand.base_ref,
+                           "AGENTS.md", env)
     prompt = review.build_prompt(
         role, agents_md,
         {"number": cand.pr, "title": cand.title, "body": cand.body,

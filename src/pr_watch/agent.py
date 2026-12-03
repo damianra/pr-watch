@@ -40,7 +40,7 @@ def agent_argv(agent: cfg.AgentConfig,
         argv: list[str] = []
         for i, a in enumerate(template):
             if a == "{prompt_file}":
-                if argv and argv[-1].startswith("--"):
+                if argv and argv[-1].startswith("-"):
                     argv.pop()          # drop the dangling flag too
                 continue
             argv.append(a)

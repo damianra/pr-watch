@@ -65,7 +65,7 @@ def test_validate_happy_path(conf, cand, tmp_path, monkeypatch):
     state = State(tmp_path / "st")
     result = pipeline.validate(conf, {}, state, cand)
     assert result["verdict"] == "approve"
-    assert pubs and pubs[0][0][4] == "approve"
+    assert pubs and pubs[0][0][3] == "approve"
     rec = state.record("a/b", 3)
     assert rec.status == "approve"
 
@@ -88,7 +88,7 @@ def test_validate_error_boundary(conf, cand, tmp_path, monkeypatch):
     state = State(tmp_path / "st")
     result = pipeline.validate(conf, {}, state, cand)
     assert result["verdict"] == "error"
-    assert pubs[0][0][4] == "error"
+    assert pubs[0][0][3] == "error"
 
 
 def test_validate_fr_l7_skip(conf, cand, tmp_path, monkeypatch):

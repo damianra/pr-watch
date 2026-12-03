@@ -41,7 +41,7 @@ def test_build_comment_groups_findings():
     # blockers sort first; severity label + location shown
     assert body.index("blocker") < body.index("warn")
     assert "**blocker** `a.py`" in body
-    assert "must be\n" in body or "before merge" in body
+    assert "before merge" in body
 
 
 def test_find_verdict_comment_latest():
@@ -71,7 +71,7 @@ def test_publish_updates_own_last_comment(monkeypatch):
         return proc.ProcResult((), 0, "{}", "", False, 0)
 
     monkeypatch.setattr(publish, "_gh", fake_gh)
-    out = publish.publish(None, _watched(), {}, 3, "approve",
+    out = publish.publish(_watched(), {}, 3, "approve",
                           [], "abc1234", result="pass")
     assert out["action"] == "updated"
     assert any("issues/comments/7" in a for call in calls for a in call)
@@ -89,7 +89,7 @@ def test_publish_posts_fresh_when_thread_continued(monkeypatch):
         return proc.ProcResult((), 0, "{}", "", False, 0)
 
     monkeypatch.setattr(publish, "_gh", fake_gh)
-    out = publish.publish(None, _watched(), {}, 3, "changes_required",
+    out = publish.publish(_watched(), {}, 3, "changes_required",
                           [], "abc1234")
     assert out["action"] == "created"     # fresh comment, old one kept
 
@@ -100,18 +100,18 @@ def test_approve_only_with_opt_in(monkeypatch):
                         lambda e, *a: (calls.append(a),
                                        proc.ProcResult((), 0, "[]",
                                                        "", False, 0))[1])
-    out = publish.publish(None, _watched(auto_approve=False), {}, 3,
+    out = publish.publish(_watched(auto_approve=False), {}, 3,
                           "approve", [], "abc1234")
     assert not out["approved"]
     assert not any(c[:2] == ("pr", "review") for c in calls)
 
     calls.clear()
-    out = publish.publish(None, _watched(auto_approve=True), {}, 3,
+    out = publish.publish(_watched(auto_approve=True), {}, 3,
                           "approve", [], "abc1234")
     assert out["approved"]
 
     calls.clear()
-    out = publish.publish(None, _watched(auto_approve=True), {}, 3,
+    out = publish.publish(_watched(auto_approve=True), {}, 3,
                           "error", [], "abc1234")
     assert not out["approved"]             # FR-P2: error never approves
 
@@ -122,6 +122,6 @@ def test_error_verdict_comment(monkeypatch):
         publish, "_gh",
         lambda e, *a: (bodies.append(a),
                        proc.ProcResult((), 0, "[]", "", False, 0))[1])
-    publish.publish(None, _watched(), {}, 3, "error", [], "abc1234")
+    publish.publish(_watched(), {}, 3, "error", [], "abc1234")
     posted = " ".join(x for call in bodies for x in call)
     assert "could not complete" in posted                  # FR-P3
