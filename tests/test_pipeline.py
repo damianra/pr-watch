@@ -41,7 +41,8 @@ def _stub_happy(monkeypatch, findings=None, verdict="approve"):
                                         None, {}))
     pubs = []
     monkeypatch.setattr(pipeline.publish, "publish",
-                        lambda *a, **k: pubs.append((a, k)) or {"action": "x"})
+                        lambda *a, **k: pubs.append((a, k))
+                        or {"action": "x"})
     return pubs
 
 
@@ -65,6 +66,7 @@ def test_validate_happy_path(conf, cand, tmp_path, monkeypatch):
     state = State(tmp_path / "st")
     result = pipeline.validate(conf, {}, state, cand)
     assert result["verdict"] == "approve"
+    # publish(watched, env, pr, verdict, ...) — verdict is arg #3
     assert pubs and pubs[0][0][3] == "approve"
     rec = state.record("a/b", 3)
     assert rec.status == "approve"
@@ -84,7 +86,8 @@ def test_validate_error_boundary(conf, cand, tmp_path, monkeypatch):
                         lambda *a, **k: steps.StepsOutcome())
     pubs = []
     monkeypatch.setattr(pipeline.publish, "publish",
-                        lambda *a, **k: pubs.append((a, k)) or {"action": "x"})
+                        lambda *a, **k: pubs.append((a, k))
+                        or {"action": "x"})
     state = State(tmp_path / "st")
     result = pipeline.validate(conf, {}, state, cand)
     assert result["verdict"] == "error"
@@ -115,3 +118,14 @@ def test_validate_fr_l7_skip(conf, cand, tmp_path, monkeypatch):
     result = pipeline.validate(conf, {}, State(tmp_path / "st"), cand)
     assert result["verdict"] == "changes_required"
     assert not called                                   # FR-L7
+
+
+def test_validate_dry_run_writes_no_state(conf, cand, tmp_path,
+                                        monkeypatch):
+    """Blocker fix: a dry-run must not poison FR-W4 dedup."""
+    _stub_happy(monkeypatch)
+    state = State(tmp_path / "st")
+    result = pipeline.validate(conf, {}, state, cand, dry_run=True)
+    assert result["verdict"] == "approve"
+    assert state.record("a/b", 3) is None               # nothing recorded
+    assert state.needs_validation("a/b", 3, "abc1234")  # still pending
