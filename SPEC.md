@@ -47,7 +47,9 @@ get approved* — as a single process runnable on a personal machine.
 - **G7 — Low footprint.** The user may be deploying applications on
   the same machine: validations run sequentially by default, all
   subprocesses are deprioritized, every run is bounded by a
-  wall-clock timeout, and sandboxed steps can be CPU/RAM-capped.
+  wall-clock timeout, docker is optional — a bubblewrap namespace
+  tier isolates steps with near-zero overhead — and every tier can
+  be CPU/RAM-capped.
 
 ## 3. Functional requirements
 
@@ -86,13 +88,23 @@ get approved* — as a single process runnable on a personal machine.
   `argv`, `timeout`, `required`, `net`) run next. If the file is
   absent, a per-repo `validate_command` in pr-watch config is used
   instead. Exit codes are captured as evidence.
-- **FR-D3.** When `sandbox: docker` is configured, FR-D2 steps run
-  inside a container (no network by default; `net: true` steps opt
-  in). When `sandbox: none`, steps run in the worktree directly and
-  the report marks the run as unsandboxed.
+- **FR-D3.** `sandbox` selects the step runtime. `docker` runs steps
+  in a container (no network by default; `net: true` steps opt in).
+  `bwrap` runs them in a bubblewrap user namespace — no daemon, no
+  image: the worktree bound writable, read-only system mounts,
+  private tmpfs `/tmp`/`$HOME`, `--clearenv` plus an env allowlist,
+  and `--unshare-net` unless the step opts in with `net: true`.
+  `none` runs steps directly in the worktree and the report marks
+  the run as unsandboxed — meant for trusted repos whose validation
+  needs a live dev stack (e.g. a multi-container app the user
+  already has deployed).
 - **FR-D4.** Every subprocess is an argv list; `shell=True` is
   forbidden. Long-running steps use `start_new_session=True` and
   register the pgid for cleanup on timeout.
+- **FR-D5.** Validation steps run with a scrubbed environment —
+  allowlisted variables only (`PATH`, `LANG`, a sandbox-private
+  `HOME`, proxy vars) — so `GH_TOKEN` and friends never reach
+  PR-controlled code regardless of sandbox mode.
 
 ### 3.4 LLM validation
 
@@ -164,9 +176,11 @@ get approved* — as a single process runnable on a personal machine.
 - **FR-A2.** An optional env file — default
   `~/.config/pr-watch/.env`, overridable via `env_file` — is parsed
   with a stdlib `KEY=VALUE` reader (quotes and `#` comments
-  tolerated) and merged into the environment of every spawned
-  subprocess. `GH_TOKEN`/`GH_HOST` defined there take effect for
-  `gh` without touching `gh auth` storage.
+  tolerated) and merged into pr-watch's environment for `gh`/`git`
+  and reviewer-agent subprocesses — never into FR-D2 validation
+  steps, which get a scrubbed env instead (FR-D5).
+  `GH_TOKEN`/`GH_HOST` defined there take effect for `gh` without
+  touching `gh auth` storage.
 - **FR-A3.** The real process environment wins over `env_file`
   values; the file only fills gaps. Its contents are never logged.
 - **FR-A4.** Secrets never reach argv, remote URLs, config files or
@@ -191,6 +205,11 @@ get approved* — as a single process runnable on a personal machine.
   `resources.max_prompt_bytes` (default 512 KiB): oversized diffs
   and step logs are tail-truncated with an explicit truncation
   marker — the run continues and the model is told.
+- **FR-R6.** When `resources.systemd_scope: true`, `bwrap`/`none`
+  steps are wrapped in `systemd-run --user --scope` with
+  `CPUQuota`/`MemoryMax` — cgroup caps without a container runtime.
+  Best-effort, same as FR-R2: unsupported setups degrade to a log
+  note.
 
 ## 4. Non-functional requirements
 
@@ -199,8 +218,9 @@ get approved* — as a single process runnable on a personal machine.
   provider credentials belong to the agent CLI's own auth (FR-L6).
 - **NFR-2.** Total dependencies kept minimal: `gh` CLI, `git`, one
   reviewer agent CLI (`devin` by default, any CLI via `custom`),
-  `docker`/`podman` (optional, sandbox mode). Python stdlib + PyYAML
-  preferred; no web framework.
+  `bwrap` (optional, namespace sandbox), `docker`/`podman`
+  (optional, container sandbox). Python stdlib + PyYAML preferred;
+  no web framework.
 - **NFR-3.** Every requirement in this spec maps to a module and a
   test; commits reference the FR they implement.
 

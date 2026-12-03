@@ -26,6 +26,7 @@ resources:                     # FR-R — stay a good neighbor while you deploy
   nice: 10                     # FR-R2 — subprocess scheduling niceness
   validation_timeout: 1800     # FR-R3 — wall-clock cap per run, seconds
   max_prompt_bytes: 524288     # FR-R5 — prompt evidence bound
+  systemd_scope: false         # FR-R6 — cgroup caps for bwrap/none steps
   container:                   # FR-R4 — only with sandbox: docker
     cpus: "2.0"
     memory: 4g
@@ -34,5 +35,5 @@ resources:                     # FR-R — stay a good neighbor while you deploy
 watched_repos:
   - repo: owner/repo
     auto_approve: false        # FR-P2 — start false, promote after trust
-    sandbox: docker            # docker | none  (FR-D3)
+    sandbox: bwrap             # docker | bwrap | none  (FR-D3)
     validate_command: []       # argv fallback when repo has no pr-watch.yaml

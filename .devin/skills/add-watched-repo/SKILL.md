@@ -13,9 +13,15 @@ Add `owner/repo` to `watched_repos` in the pr-watch config
 (`~/.config/pr-watch/config.yaml`), with:
 
 - `auto_approve: false` — always start false (SPEC.md FR-P2).
-- `sandbox: docker` preferred; `none` only for low-risk repos.
+- `sandbox: bwrap` is the default — namespace isolation with no
+  daemon or image. Use `docker` only when steps need a real
+  container image. Use `none` only for trusted repos whose
+  validation needs a live dev stack (e.g. a multi-container app
+  already deployed) — the verdict then flags the run as unsandboxed.
 - `validate_command` — the repo's own test/check command, used when
-  the repo has no `pr-watch.yaml`.
+  the repo has no `pr-watch.yaml`. Steps run with a scrubbed env
+  (FR-D5); if the stack needs secrets or specific env vars, they
+  must come from that repo's own tooling, not pr-watch.
 
 ## 2. (Optional) Add `pr-watch.yaml` to the target repo
 
