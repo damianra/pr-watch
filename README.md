@@ -24,8 +24,57 @@ pip install -e .            # Python ≥3.11; deps: PyYAML only
 cp config.example.yaml ~/.config/pr-watch/config.yaml
 ```
 
-Optional system deps: `bwrap` (namespace sandbox, default),
-`docker`/`podman` (container sandbox), `systemd-run` (cgroup caps).
+Then edit `github_user` and `watched_repos`, and install the
+platform-specific pieces below.
+
+### Linux
+
+```bash
+sudo apt install bubblewrap gh git     # Debian/Ubuntu
+sudo dnf install bubblewrap gh git     # Fedora
+```
+
+- `bwrap` — the default sandbox tier; zero-daemon namespace
+  isolation. Install it or set `sandbox` per repo.
+- `systemd-run` — optional; enables `resources.systemd_scope`
+  cgroup caps (needs a systemd user session, i.e. most desktop
+  distros; not bare WSL1).
+- `docker` — optional; only for `sandbox: docker`.
+
+### macOS
+
+```bash
+brew install gh git
+```
+
+`bwrap` and `systemd-run` **do not exist on macOS** — set the sandbox
+per repo instead:
+
+- `sandbox: docker` — Docker Desktop, colima or OrbStack all provide
+  the `docker` binary on PATH (podman works via its `docker` shim).
+  Mounting the worktree into the container needs the checkout dir
+  under a shared path (`/Users` is shared by default).
+- `sandbox: none` — steps run directly in the worktree (still with
+  the FR-D5 scrubbed env; the verdict flags the run as unsandboxed).
+
+`resources.systemd_scope` must stay `false` on macOS — `nice`-based
+deprioritization (FR-R2) works as-is.
+
+### Both platforms
+
+- **Reviewer agent** — `devin` CLI by default (see devin.ai for
+  install), or any non-interactive CLI via `agent.preset: custom`.
+- **`gh` auth** — `gh auth login`, or `GH_TOKEN`/`GH_HOST` in
+  `~/.config/pr-watch/.env` when the watched org needs a different
+  credential.
+
+| Feature | Linux | macOS |
+|---|---|---|
+| `sandbox: bwrap` (default) | ✅ `apt install bubblewrap` | ❌ use docker/none |
+| `sandbox: docker` | ✅ docker/podman | ✅ Desktop/colima/OrbStack |
+| `sandbox: none` | ✅ | ✅ |
+| `systemd_scope` caps | ✅ | ❌ keep `false` |
+| `nice` deprioritization | ✅ | ✅ |
 
 ## Commands
 
