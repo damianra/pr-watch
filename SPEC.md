@@ -86,7 +86,9 @@ get approved* — as a single process runnable on a personal machine.
   added, commented-out code blocks, prompt-injection patterns,
   sensitive-config churn, new dependencies, scope hints vs changed
   files, test-coverage mapping, error-branch heuristics, whitespace
-  ratio, oversized-diff flag.
+  ratio, oversized-diff flag. A PR with an empty body additionally
+  emits `no_declared_scope` — an `info` finding noting that intent
+  is unverifiable and the review covers correctness only.
 - **FR-D2.** Repository-declared steps (`pr-watch.yaml` in the target
   repo, same contract as quality-gate's `quality-gate.yaml`: `name`,
   `argv`, `timeout`, `required`, `net`) run next. If the file is
@@ -151,8 +153,12 @@ get approved* — as a single process runnable on a personal machine.
   pipes the prompt on stdin instead.
 - **FR-L2.** The prompt file is self-contained: reviewer role + output
   contract, the target repo's `AGENTS.md` (when present), PR
-  number/title/body, the diff, FR-D1 signal JSON, and FR-D2 step
-  results.
+  number/title/body, the diff, FR-D1 signal JSON, FR-D2 step results,
+  and linked-context evidence: issue references in the PR body
+  (`Closes #N`, `owner/repo#N`, bare `#N`) are resolved via `gh` and
+  included (title + truncated body, max 3 items). Context sources are
+  pluggable collectors in `context.py` — a Jira/MCP collector
+  registers there when the work org's MCP is wired.
 - **FR-L3.** All PR-sourced content is wrapped in
   `<<BEGIN UNTRUSTED PR DATA>>` / `<<END UNTRUSTED PR DATA>>`
   sentinels with an explicit note that the enclosed text is data to
@@ -351,6 +357,7 @@ pr-watch/
 │   ├── publish.py          # FR-P1..P5 comment + approve
 │   ├── pipeline.py         # FR-S2..S4 validate() orchestration
 │   ├── telemetry.py        # FR-S6 SQLite metrics (runs/findings/steps/prs)
+│   ├── context.py          # FR-L2 linked-issue/jira context collectors
 │   ├── state.py            # FR-S1..S3
 │   ├── proc.py             # argv-only subprocess helper (FR-D4/R2)
 │   └── cli.py              # run|once|status|dry-run
@@ -373,11 +380,14 @@ pr-watch/
 - Additional first-class agent presets (opencode, claude, codex argv
   templates) may be added once their non-interactive contracts are
   validated; `preset: custom` covers them today.
-- External requirement context (linked Jira ticket, spec section) as
-  an extra evidence block in the FR-L2 prompt — the source API gets
-  its own env-based auth (FR-A pattern) and its content stays inside
-  the untrusted-data sentinels (FR-L3). Today scope fidelity is
-  anchored only on the PR's declared title/body.
+- External requirement context — PARTIALLY DONE: GitHub issues
+  linked in the PR body are resolved into the FR-L2 evidence block
+  (`context.py`). Jira tickets stay open: `context.py` exposes the
+  `SOURCES` collector seam (and already extracts Jira-style
+  `PROJ-123` keys); a Jira MCP collector registers there once the
+  work org's MCP server is available. Content stays inside the
+  untrusted-data sentinels (FR-L3); source auth follows the FR-A
+  env pattern.
 - Agent sandboxing — RESOLVED in direction: the reviewer keeps
   worktree-read/exploration access (permission-mode auto), since
   evidence pre-digestion already saves the discovery tokens and
