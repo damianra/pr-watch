@@ -294,9 +294,14 @@ pr-watch/
   its own env-based auth (FR-A pattern) and its content stays inside
   the untrusted-data sentinels (FR-L3). Today scope fidelity is
   anchored only on the PR's declared title/body.
-- Agent sandboxing: whether the reviewer agent itself runs under
-  bwrap or is restricted to read-only/evidence-only permissions —
-  decide at implementation time (see FR-L1 note).
+- Agent sandboxing — RESOLVED in direction: the reviewer keeps
+  worktree-read/exploration access (permission-mode auto), since
+  evidence pre-digestion already saves the discovery tokens and
+  blinding the agent would lose exactly the contextual reasoning
+  that makes it useful. Code execution by the agent is ideally
+  contained (bwrap with net for the API, writable agent config);
+  the exact containment vs. permission flags is an implementation
+  detail of the preset.
 - Sandbox image reuse: copy `Dockerfile.sandbox` wholesale or build a
   leaner `qg-min` image — decide at implementation time.
 - Approval policy: `auto_approve` defaults to `false` until the
