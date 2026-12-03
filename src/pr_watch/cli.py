@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 from . import config as cfg
+from .state import State
 
 
 def _status(conf: cfg.Config) -> int:
@@ -29,7 +30,18 @@ def _status(conf: cfg.Config) -> int:
     for r in conf.watched_repos:
         print(f"  - {r.name}  sandbox={r.sandbox}"
               f" auto_approve={r.auto_approve}")
-    print("queue: state tracking not implemented yet (FR-S1)")
+
+    state = State(conf.state_dir)
+    pending = state.pending()
+    print(f"queue ({len(pending)} pending):")
+    for r in pending:
+        print(f"  * {r.repo}#{r.pr}  {r.sha7}  {r.status}")
+    done = [r for r in state.records() if r.terminal]
+    print(f"last results ({len(done)}):")
+    for r in done[:10]:
+        verdict = r.result.get("verdict", "")
+        print(f"  - {r.repo}#{r.pr}  {r.sha7}  {r.status}"
+              f"  {verdict}  {r.run_at}")
     return 0
 
 
