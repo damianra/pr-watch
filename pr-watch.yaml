@@ -1,0 +1,9 @@
+# FR-D2 self-contract — pr-watch dogfoods its own step schema, same as
+# quality-gate does with quality-gate.yaml. Steps run under the repo's
+# configured sandbox tier (bwrap by default, FR-D3).
+steps:
+  - name: unit-tests
+    argv: [python, -m, pytest, -q]
+    timeout: 300
+    required: true
+    net: false
