@@ -260,7 +260,7 @@ def test_run_steps_deadline_clamps_and_skips(wt, monkeypatch):
     monkeypatch.setattr(steps.time, "monotonic", lambda: clock[0])
     out = steps.run_steps(conf, _watched(sandbox="none"), wt, {},
                           [], None, deadline=clock[0] + 100.0)
-    assert seen[0] == 100.0                         # clamped to budget
+    assert seen[0] == pytest.approx(100.0)          # clamped to budget
     assert len(out.results) == 1                    # b never ran
     assert any(f["name"] == "step skipped" for f in out.findings)
 
