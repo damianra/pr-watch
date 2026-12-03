@@ -198,3 +198,39 @@ def test_docker_tier_names_and_removes_container(wt, monkeypatch):
     i = run_argv.index("--name")
     assert run_argv[i + 1].startswith("pr-watch-")
     assert rm_argv == ["docker", "rm", "-f", run_argv[i + 1]]
+
+
+def test_docker_container_removed_when_step_crashes(wt, monkeypatch):
+    """FR-D9 — rm -f runs even when proc.run raises, not just on
+    timeout/normal exit."""
+    (wt / "pr-watch.yaml").write_text("steps: [{argv: [x]}]\n")
+    conf = cfg.Config(github_user="x")
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(list(argv))
+        if len(calls) == 1:
+            raise RuntimeError("client died")
+        return proc.ProcResult(argv=tuple(argv), exit_code=0,
+                               stdout="", stderr="", timed_out=False,
+                               duration_s=0.1)
+
+    monkeypatch.setattr(steps.proc, "run", fake_run)
+    with pytest.raises(RuntimeError):
+        steps.run_steps(conf, _watched(sandbox="docker"), wt, {},
+                        [], None)
+    assert calls[1][:3] == ["docker", "rm", "-f"]      # still cleaned
+
+
+def test_proc_kills_pgid_on_non_timeout_error(monkeypatch):
+    """proc.run must not orphan the child pgid when communicate()
+    raises something other than TimeoutExpired."""
+    killed = []
+    monkeypatch.setattr(proc.os, "killpg",
+                        lambda pgid, sig: killed.append(pgid))
+    monkeypatch.setattr(proc.subprocess.Popen, "communicate",
+                        lambda self, **kw: (_ for _ in ()
+                                            ).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        proc.run(["true"])
+    assert killed

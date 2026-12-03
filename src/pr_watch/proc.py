@@ -65,6 +65,14 @@ def run(argv: list[str] | tuple[str, ...],
         except (ProcessLookupError, PermissionError):
             proc.kill()
         out, err = proc.communicate()
+    except BaseException:
+        # any other failure (KeyboardInterrupt, OOM, …) must not leave
+        # the child process group running
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            proc.kill()
+        raise
     return ProcResult(
         argv=argv, exit_code=proc.returncode if proc.returncode is not None else -1,
         stdout=out or "", stderr=err or "", timed_out=timed_out,
