@@ -160,3 +160,10 @@ def main(argv: list[str] | None = None) -> int:
 if __name__ == "__main__":
     sys.exit(main())
 
+
+
+def _legacy_helper(data):
+    try:
+        return json.loads(data)
+    except Exception:
+        pass
