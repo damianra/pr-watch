@@ -53,6 +53,7 @@ class AgentConfig:
 
 @dataclass(frozen=True)
 class ContainerLimits:
+    image: str = "pr-watch-sandbox:latest"
     cpus: str | None = None
     memory: str | None = None
     pids: int | None = None
@@ -90,6 +91,13 @@ class Config:
     agent: AgentConfig = field(default_factory=AgentConfig)
     resources: Resources = field(default_factory=Resources)
     watched_repos: tuple[WatchedRepo, ...] = ()
+
+    def __post_init__(self) -> None:
+        # Path fields always resolve ~/$VARS — including Config()
+        # constructed without load().
+        for f in ("env_file", "state_dir", "cache_dir"):
+            object.__setattr__(self, f,
+                               _expand(str(getattr(self, f))))
 
 
 def _expand(value: str) -> Path:
@@ -146,6 +154,7 @@ def _resources(raw: Any) -> Resources:
         cache_dirs=_str_list(data.get("cache_dirs", []),
                              "resources.cache_dirs"),
         container=ContainerLimits(
+            image=str(cont.get("image", "pr-watch-sandbox:latest")),
             cpus=(str(cont["cpus"]) if cont.get("cpus") is not None
                   else None),
             memory=(str(cont["memory"]) if cont.get("memory") is not None
