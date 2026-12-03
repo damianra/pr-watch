@@ -40,8 +40,9 @@ def _checks(outcome: steps.StepsOutcome,
                       + ("" if r.sandboxed else " (unsandboxed)")})
     for f in llm_findings:
         checks.append({
+            "kind": "finding",
             "severity": str(f.get("severity", "info")),
-            "name": str(f.get("file") or "llm finding"),
+            "name": str(f.get("file") or "review"),
             "detail": str(f.get("detail", ""))})
     return checks
 
@@ -92,10 +93,22 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
               "checks": checks[:30]}
     state.finish(rec, verdict if verdict in TERMINAL else "error",
                  result)
+    n_steps = len(outcome.results)
+    scope = (f"{n_steps} automated step(s) "
+             f"({'sandboxed: ' + watched.sandbox if outcome.sandboxed else 'unsandboxed'})"
+             if n_steps else "no automated steps")
+    ran_llm = detail != "required step failed — agent skipped" \
+        and verdict != "error"
+    summary = (f"Validated head `{cand.head_sha[:7]}` of "
+               f"{cand.repo}#{cand.pr}: signal scan, {scope}"
+               + (f", and a delegated `{conf.agent.preset}` review."
+                  if ran_llm else "."))
     pub = publish.publish(conf, watched, env, cand.pr, verdict, checks,
-                          cand.head_sha, result=detail or verdict,
+                          cand.head_sha, summary=summary,
+                          result=detail or verdict,
                           note=("dry-run" if dry_run else ""),
-                          validated_line=("bwrap" if outcome.sandboxed
+                          validated_line=(watched.sandbox
+                                          if outcome.sandboxed
                                           else ""),
                           dry_run=dry_run)
     result["publish"] = pub
