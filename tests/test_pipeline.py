@@ -129,3 +129,28 @@ def test_validate_dry_run_writes_no_state(conf, cand, tmp_path,
     assert result["verdict"] == "approve"
     assert state.record("a/b", 3) is None               # nothing recorded
     assert state.needs_validation("a/b", 3, "abc1234")  # still pending
+
+
+def test_validation_timeout_bounds_run(conf, cand, tmp_path,
+                                       monkeypatch):
+    """FR-R3 — the whole-run wall-clock cap produces an error verdict
+    even when no individual step failed."""
+    conf = cfg.Config(
+        github_user="x", state_dir=tmp_path / "st",
+        cache_dir=tmp_path / "ca",
+        resources=cfg.Resources(validation_timeout=0),
+        watched_repos=(cfg.WatchedRepo(name="a/b", sandbox="none"),))
+    monkeypatch.setattr(pipeline.checkout.Checkout, "worktree",
+                        lambda *a, **k: _cm("/tmp"))
+    monkeypatch.setattr(pipeline, "_diff", lambda *a, **k: "d")
+    monkeypatch.setattr(pipeline.signals, "analyze_diff",
+                        lambda *a, **k: {"files": []})
+    monkeypatch.setattr(pipeline.signals, "summarize_diff",
+                        lambda *a, **k: ("d", []))
+    monkeypatch.setattr(pipeline.steps, "run_steps",
+                        lambda *a, **k: steps.StepsOutcome())
+    monkeypatch.setattr(pipeline.publish, "publish",
+                        lambda *a, **k: {"action": "x"})
+    result = pipeline.validate(conf, {}, State(tmp_path / "st"), cand)
+    assert result["verdict"] == "error"
+    assert "validation_timeout" in result["detail"]

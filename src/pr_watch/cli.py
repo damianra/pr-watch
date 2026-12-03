@@ -172,6 +172,10 @@ def main(argv: list[str] | None = None) -> int:
     if removed:
         print(f"pr-watch: removed {removed} stale worktree(s)",
               file=sys.stderr)
+    pruned = state.prune(conf.state_ttl_days)                # FR-S5
+    if pruned:
+        print(f"pr-watch: pruned {pruned} old state record(s)",
+              file=sys.stderr)
     if args.command == "once":
         return _poll_report(conf, env, state)
     if args.command == "run":

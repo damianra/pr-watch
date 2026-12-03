@@ -176,8 +176,16 @@ def publish(watched: Any, env: dict[str, str],
                   "-f", f"body={body}")
         out["action"] = "created" if res.exit_code == 0 else "failed"
 
-    # FR-P2 — approve only on a clean verdict + explicit opt-in.
+    # FR-P2 — approve only on a clean verdict + explicit opt-in, and
+    # only when the head did not move mid-run: a new push means this
+    # verdict covers a different sha than what's on the PR now.
     if approve and watched.auto_approve:
+        res = _gh(env, "api", f"repos/{watched.name}/pulls/{pr}",
+                  "--jq", ".head.sha")
+        if res.exit_code == 0 and res.stdout.strip() != head_sha:
+            out["action"] += ("; approval skipped — head moved to "
+                              + res.stdout.strip()[:7])
+            return out
         res = _gh(env, "pr", "review", str(pr), "-R", watched.name,
                   "--approve")
         out["approved"] = res.exit_code == 0

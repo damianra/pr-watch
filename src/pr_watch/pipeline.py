@@ -140,6 +140,13 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
 
                 llm_findings: list[dict[str, Any]] = []
                 llm_ran = False
+                remaining = conf.resources.validation_timeout - (
+                    time.monotonic() - t0)
+                if remaining <= 0:                      # FR-R3
+                    raise TimeoutError(
+                        f"validation_timeout "
+                        f"{conf.resources.validation_timeout}s "
+                        "exceeded")
                 if review.should_skip_llm(
                         outcome, conf.agent.skip_on_required_failure):
                     verdict = "changes_required"          # FR-L7
@@ -147,7 +154,8 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                 else:
                     verdict, llm_findings, detail, agent_res, metrics = (
                         _review(conf, co, wt, env, cand,
-                                prompt_diff, notes, sig, outcome))
+                                prompt_diff, notes, sig, outcome,
+                                time_left=remaining))
                     llm_ran = True
                 checks = _checks(outcome, llm_findings)
     except Exception as exc:                             # FR-P3 boundary
@@ -222,8 +230,11 @@ def _review(conf: cfg.Config, co: checkout.Checkout, wt: Path,
         fh.write(prompt)
         prompt_path = Path(fh.name)
     try:
+        agent_timeout = conf.agent.timeout
+        if time_left is not None:
+            agent_timeout = min(agent_timeout, max(1.0, time_left))
         res, metrics = agent.run_agent(conf, wt, prompt_path, prompt,
-                                       env)
+                                       env, timeout=agent_timeout)
     finally:
         prompt_path.unlink(missing_ok=True)
 

@@ -84,7 +84,8 @@ def _read_metrics(export_path: Path) -> dict[str, Any]:
 
 def run_agent(conf: cfg.Config, worktree: Path,
               prompt_path: Path, prompt_text: str,
-              runtime: dict[str, str]
+              runtime: dict[str, str],
+              timeout: float | None = None
               ) -> tuple[proc.ProcResult, dict[str, Any]]:
     """FR-L1 — invoke the agent CLI once, worktree as cwd.
 
@@ -102,7 +103,8 @@ def run_agent(conf: cfg.Config, worktree: Path,
         res = proc.run(argv, cwd=worktree,
                        env=agent_env(conf.agent, runtime),
                        input_text=prompt_text if use_stdin else None,
-                       timeout=conf.agent.timeout,
+                       timeout=(timeout if timeout is not None
+                          else conf.agent.timeout),
                        nice=conf.resources.nice)
         metrics = (_read_metrics(export_path)
                    if export_path is not None else {})
