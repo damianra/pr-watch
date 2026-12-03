@@ -3,7 +3,7 @@
 # configured sandbox tier (bwrap by default, FR-D3).
 steps:
   - name: unit-tests
-    argv: [python, -m, pytest, -q]
+    argv: [python3, -m, pytest, -q]
     timeout: 300
     required: true
     net: false
