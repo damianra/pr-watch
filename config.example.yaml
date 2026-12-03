@@ -3,6 +3,8 @@
 
 github_user: damianra          # assignee filter for FR-W1
 poll_interval: 120             # seconds; search API rate-limit floor is ~30
+# adaptive_poll: false         # FR-W5 — back off exponentially when idle
+# poll_max: 480                # FR-W5 — ceiling for adaptive backoff
 
 # env_file: ~/.config/pr-watch/.env   # FR-A2 — KEY=VALUE pairs; GH_TOKEN /
                                       # GH_HOST defined here apply to `gh`
@@ -16,6 +18,7 @@ agent:
   # argv: [my-agent, run, --prompt-file, "{prompt_file}"]  # preset: custom
   # prompt_via: file           # file ({prompt_file} placeholder) | stdin
   timeout: 1800
+  skip_on_required_failure: true   # FR-L7 — no LLM call when a required step fails
   # env_passthrough: [HTTPS_PROXY]     # extra env vars forwarded to the agent
 
 state_dir: ~/.local/state/pr-watch
@@ -27,6 +30,8 @@ resources:                     # FR-R — stay a good neighbor while you deploy
   validation_timeout: 1800     # FR-R3 — wall-clock cap per run, seconds
   max_prompt_bytes: 524288     # FR-R5 — prompt evidence bound
   systemd_scope: false         # FR-R6 — cgroup caps for bwrap/none steps
+  cache_dirs: []               # FR-D3 — rw package-manager caches, e.g.
+                             #   ~/.local/share/pnpm/store, ~/.npm, ~/.cache/pip
   container:                   # FR-R4 — only with sandbox: docker
     cpus: "2.0"
     memory: 4g

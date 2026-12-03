@@ -34,9 +34,17 @@ steps:
     timeout: 300
     required: true
     net: false
+    # scope: related  # FR-D7 — run only tests related to the diff
 ```
 
 No `shell=True` anywhere; argv lists only (repo AGENTS rule).
+
+Step resolution order (FR-D6): `pr-watch.yaml` → `validate_command`
+→ ecosystem autodetect. With no contract at all, pr-watch detects the
+package manager from lockfiles (`pnpm-lock.yaml` → `pnpm test`,
+`uv.lock` → `uv run pytest`, `go.mod` → `go test ./...`, …) — so a
+repo can be watched usefully with zero setup, and `cache_dirs` in
+config lets pnpm/npm/pip reuse their stores between runs.
 
 ## 3. Corporate-org auth check (SPEC.md FR-A)
 
