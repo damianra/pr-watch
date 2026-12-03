@@ -289,6 +289,14 @@ pr-watch/
 - Additional first-class agent presets (opencode, claude, codex argv
   templates) may be added once their non-interactive contracts are
   validated; `preset: custom` covers them today.
+- External requirement context (linked Jira ticket, spec section) as
+  an extra evidence block in the FR-L2 prompt — the source API gets
+  its own env-based auth (FR-A pattern) and its content stays inside
+  the untrusted-data sentinels (FR-L3). Today scope fidelity is
+  anchored only on the PR's declared title/body.
+- Agent sandboxing: whether the reviewer agent itself runs under
+  bwrap or is restricted to read-only/evidence-only permissions —
+  decide at implementation time (see FR-L1 note).
 - Sandbox image reuse: copy `Dockerfile.sandbox` wholesale or build a
   leaner `qg-min` image — decide at implementation time.
 - Approval policy: `auto_approve` defaults to `false` until the
