@@ -73,6 +73,8 @@ implements (e.g. `feat(watcher): poll assigned PRs [FR-W1]`).
   posts the `## Functional validation` comment) or a delegated
   reviewer agent that posts the same contract. `dry-run` is for
   local debugging only; it publishes nothing.
-- The acting agent reads that comment: `approve` → merge;
-  `changes_required` → fix and re-validate. Never merge on a
-  terminal-only verdict.
+- The acting agent reads the latest `## Functional validation`
+  comment and merges only when `<!-- pr-review head:<sha7> -->`
+  matches the current head: `approve` → merge; `changes_required`
+  → fix and re-validate; `error`, stale or missing marker → manual
+  review. Never merge on a terminal-only verdict.
