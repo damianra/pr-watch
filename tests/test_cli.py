@@ -26,11 +26,18 @@ def test_status_missing_config(tmp_path, capsys):
     assert "not found" in capsys.readouterr().err
 
 
-def test_unimplemented_command(tmp_path, capsys):
+def test_dry_run_invokes_pipeline(tmp_path, capsys, monkeypatch):
     conf = tmp_path / "config.yaml"
     conf.write_text("github_user: octocat\n")
-    assert cli.main(["--config", str(conf), "dry-run", "a/b#1"]) == 2
-    assert "not implemented" in capsys.readouterr().err
+    import pr_watch.watcher as w
+    import pr_watch.pipeline as pl
+    monkeypatch.setattr(w, "pr_meta", lambda *a, **k: {
+        "head_sha": "abc1234", "draft": False, "base_ref": "main",
+        "title": "t", "body": "", "author": "u"})
+    monkeypatch.setattr(pl, "validate",
+                        lambda *a, **k: {"verdict": "approve"})
+    assert cli.main(["--config", str(conf), "dry-run", "a/b#1"]) == 0
+    assert "verdict: approve" in capsys.readouterr().out
 
 
 def test_status_shows_state(tmp_path, capsys):

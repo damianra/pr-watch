@@ -1,0 +1,139 @@
+"""End-to-end validation of one PR candidate (SPEC.md §3 flow).
+
+poll → lock → worktree → diff → signals → steps → agent → publish →
+state. Everything between the lock and ``state.finish`` is best-effort
+isolated: a failure at any stage ends the run ``error`` (FR-P3 posts a
+manual-review note) rather than crashing the daemon.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from . import agent, checkout, config as cfg, proc, publish, review
+from . import signals, steps, watcher
+from .state import State, TERMINAL
+
+
+def _diff(conf: cfg.Config, co: checkout.Checkout, repo: str,
+          base_ref: str, head_sha: str,
+          env: dict[str, str]) -> str:
+    mirror = co.mirror_path(repo)
+    res = proc.run(["git", "-C", str(mirror), "diff",
+                    f"refs/heads/{base_ref}...{head_sha}"],
+                   env=env, timeout=120, nice=conf.resources.nice)
+    return res.stdout
+
+
+def _checks(outcome: steps.StepsOutcome,
+            llm_findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    checks = list(outcome.findings)
+    for r in outcome.results:
+        checks.append({
+            "severity": "info" if r.exit_code == 0 else "warning",
+            "name": f"step: {r.name}",
+            "detail": f"`{' '.join(r.argv)}` "
+                      f"{'passed' if r.exit_code == 0 else f'exited {r.exit_code}'}"
+                      f" in {r.duration_s:.1f}s"
+                      + ("" if r.sandboxed else " (unsandboxed)")})
+    for f in llm_findings:
+        checks.append({
+            "severity": str(f.get("severity", "info")),
+            "name": str(f.get("file") or "llm finding"),
+            "detail": str(f.get("detail", ""))})
+    return checks
+
+
+def validate(conf: cfg.Config, env: dict[str, str], state: State,
+             cand: watcher.Candidate,
+             dry_run: bool = False) -> dict[str, Any]:
+    """Validate one candidate end-to-end. Returns the run result dict."""
+    watched = next((w for w in conf.watched_repos
+                    if w.name == cand.repo), None)
+    if watched is None:
+        return {"verdict": "error", "detail": "repo not in watch list"}
+
+    rec = state.start_run(cand.repo, cand.pr, cand.head_sha)
+    verdict = "error"
+    detail = ""
+    checks: list[dict[str, Any]] = []
+    outcome = steps.StepsOutcome()
+    try:
+        with state.repo_lock(cand.repo):
+            co = checkout.Checkout(conf, env)
+            with co.worktree(cand.repo, cand.pr,
+                             cand.head_sha) as wt:
+                diff_text = _diff(conf, co, cand.repo, cand.base_ref,
+                                  cand.head_sha, env)
+                sig = signals.analyze_diff(diff_text, cand.body,
+                                           repo_path=str(wt))
+                diff_files = sig.get("files", [])
+                prompt_diff, notes = signals.summarize_diff(
+                    diff_text, conf.resources.max_prompt_bytes)
+                outcome = steps.run_steps(conf, watched, wt, env,
+                                          diff_files, sig)
+
+                llm_findings: list[dict[str, Any]] = []
+                if review.should_skip_llm(
+                        outcome, conf.agent.skip_on_required_failure):
+                    verdict = "changes_required"          # FR-L7
+                    detail = "required step failed — agent skipped"
+                else:
+                    verdict, llm_findings, detail = _review(
+                        conf, watched, wt, env, cand, prompt_diff,
+                        notes, sig, outcome)
+                checks = _checks(outcome, llm_findings)
+    except Exception as exc:                             # FR-P3 boundary
+        verdict, detail = "error", str(exc)
+
+    result = {"verdict": verdict, "detail": detail}
+    state.finish(rec, verdict if verdict in TERMINAL else "error",
+                 result)
+    pub = publish.publish(conf, watched, env, cand.pr, verdict, checks,
+                          cand.head_sha, result=detail or verdict,
+                          note=("dry-run" if dry_run else ""),
+                          validated_line=("bwrap" if outcome.sandboxed
+                                          else ""),
+                          dry_run=dry_run)
+    result["publish"] = pub
+    return result
+
+
+def _review(conf: cfg.Config, watched: cfg.WatchedRepo, wt: Path,
+            env: dict[str, str], cand: watcher.Candidate,
+            prompt_diff: str, notes: list[str],
+            sig: dict[str, Any],
+            outcome: steps.StepsOutcome) -> tuple[str, list, str]:
+    """FR-L — build the prompt, invoke the agent once, parse."""
+    role_path = Path(__file__).resolve().parent.parent.parent \
+        / "prompts" / "reviewer.md"
+    role = role_path.read_text() if role_path.exists() else ""
+    agents_md_path = wt / "AGENTS.md"
+    agents_md = (agents_md_path.read_text()
+                 if agents_md_path.exists() else "")
+    prompt = review.build_prompt(
+        role, agents_md,
+        {"number": cand.pr, "title": cand.title, "body": cand.body,
+         "head_sha": cand.head_sha, "user": {"login": cand.author}},
+        prompt_diff, notes, sig, outcome,
+        conf.resources.max_prompt_bytes)
+
+    with tempfile.NamedTemporaryFile(
+            "w", suffix=".md", prefix="pr-watch-", delete=False,
+            dir=conf.state_dir) as fh:
+        fh.write(prompt)
+        prompt_path = Path(fh.name)
+    try:
+        res = agent.run_agent(conf, wt, prompt_path, prompt, env)
+    finally:
+        prompt_path.unlink(missing_ok=True)
+
+    if res.timed_out:
+        return "error", [], f"agent timed out after {conf.agent.timeout}s"
+    if res.exit_code != 0:
+        return "error", [], (f"agent exited {res.exit_code}: "
+                             f"{res.stderr.strip()[:200]}")
+    verdict, findings = review.parse_verdict(res.stdout)
+    return verdict, findings, ""

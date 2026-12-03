@@ -42,6 +42,10 @@ def test_empty_argv_raises():
 
 
 def test_nice_best_effort():
-    res = proc.run(["sh", "-c", "echo $((20 + $(nice)))"],
-                   env={"PATH": "/usr/bin:/bin"}, nice=10)
-    assert res.stdout.strip() == "30"      # child really ran niced
+    # nice is relative to the parent — assert the delta, not an
+    # absolute value (the suite itself may run under a niced process).
+    base = proc.run(["sh", "-c", "nice"],
+                    env={"PATH": "/usr/bin:/bin"})
+    niced = proc.run(["sh", "-c", "nice"],
+                     env={"PATH": "/usr/bin:/bin"}, nice=10)
+    assert int(niced.stdout.strip()) - int(base.stdout.strip()) == 10
