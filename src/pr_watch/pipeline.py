@@ -160,6 +160,7 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                f"{cand.repo}#{cand.pr}: signal scan, {scope}"
                + (f", and a delegated `{conf.agent.preset}` review."
                   if llm_ran else "."))
+    metrics_line = _metrics_line(outcome, agent_res, metrics)
     pub = publish.publish(watched, env, cand.pr, verdict, checks,
                           cand.head_sha, summary=summary,
                           result=detail or verdict,
@@ -167,9 +168,9 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                           validated_line=(watched.sandbox
                                           if outcome.sandboxed
                                           else ""),
-                          metrics=_metrics_line(outcome, agent_res,
-                                                metrics),
+                          metrics=metrics_line,
                           dry_run=dry_run)
+    result["metrics"] = metrics_line
     result["publish"] = pub
     return result
 

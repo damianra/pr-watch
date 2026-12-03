@@ -63,6 +63,11 @@ def _validate_all(conf: cfg.Config, env: dict[str, str],
             continue
         print(f"  verdict: {result['verdict']}"
               + (f" — {result['detail']}" if result.get("detail") else ""))
+        if result.get("metrics"):
+            print(f"  metrics: {result['metrics']}")
+        action = (result.get("publish") or {}).get("action", "")
+        if action:
+            print(f"  published: {action}")
         if result["verdict"] == "error":
             rc = 1
     return rc
