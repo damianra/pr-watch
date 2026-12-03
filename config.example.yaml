@@ -1,0 +1,18 @@
+# pr-watch configuration — copy to ~/.config/pr-watch/config.yaml
+# SPEC.md §3
+
+github_user: damianra          # assignee filter for FR-W1
+poll_interval: 120             # seconds; search API rate-limit floor is ~30
+
+model: swe-2-high              # devin CLI model for the reviewer (FR-L5)
+# permission_mode: auto
+
+state_dir: ~/.local/state/pr-watch
+cache_dir: ~/.cache/pr-watch/repos
+max_parallel: 1                # FR-S2
+
+watched_repos:
+  - repo: owner/repo
+    auto_approve: false        # FR-P2 — start false, promote after trust
+    sandbox: docker            # docker | none  (FR-D3)
+    validate_command: []       # argv fallback when repo has no pr-watch.yaml
