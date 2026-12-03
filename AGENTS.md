@@ -18,6 +18,14 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org):
 `perf`, `revert`. Every commit references the SPEC.md requirement it
 implements (e.g. `feat(watcher): poll assigned PRs [FR-W1]`).
 
+- **Author identity is the repo owner's GitHub account** — set in
+  repo-local git config (`damianra` +
+  `44167699+damianra@users.noreply.github.com`); no agent/bot
+  identities in commit authors.
+- **No tool signatures**: no `Generated with …`, `Co-Authored-By` or
+  similar trailers in commits, PR bodies or comments — except the
+  pr-review head marker contract (FR-P4).
+
 ## Branching
 
 - **No direct commits to `main` after bootstrapping.** Changes land on
