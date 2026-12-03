@@ -1,0 +1,106 @@
+"""FR-P1..P5 — verdict comment contract + publish flow."""
+
+from __future__ import annotations
+
+from pr_watch import proc, publish
+from pr_watch import config as cfg
+
+
+def _comment(cid: int, body: str) -> dict:
+    return {"id": cid, "body": body}
+
+
+# ---- comment contract ----------------------------------------------------
+
+def test_build_comment_shape():
+    body = publish.build_verdict_comment(
+        True, [{"name": "unit", "severity": "info",
+                "detail": "46 passed"}],
+        "pass", "", "abcdef123")
+    assert body.startswith("## Functional validation")
+    assert "**Verdict:** ✅ Approved" in body
+    assert "unit" in body
+    assert body.rstrip().endswith("<!-- pr-review head:abcdef1 -->")
+
+
+def test_find_verdict_comment_latest():
+    comments = [
+        _comment(1, "no marker"),
+        _comment(2, "<!-- pr-review head:aaaaaaa -->"),
+        _comment(3, "plain"),
+        _comment(4, "<!-- pr-review head:bbbbbbb -->"),
+    ]
+    assert publish.find_verdict_comment(comments)["id"] == 4
+    assert publish.find_verdict_comment(comments[:1]) is None
+
+
+# ---- publish flow ----------------------------------------------------------
+
+def _watched(**kw):
+    return cfg.WatchedRepo(name="a/b", **kw)
+
+
+def test_publish_updates_own_last_comment(monkeypatch):
+    calls = []
+
+    def fake_gh(env, *args):
+        calls.append(args)
+        if args[0] == "api" and "comments" in args[1] and "-X" not in args:
+            return proc.ProcResult((), 0, '[{"id":7,"body":"<!-- pr-review head:aaaaaaa -->"}]', "", False, 0)
+        return proc.ProcResult((), 0, "{}", "", False, 0)
+
+    monkeypatch.setattr(publish, "_gh", fake_gh)
+    out = publish.publish(None, _watched(), {}, 3, "approve",
+                          [], "abc1234", result="pass")
+    assert out["action"] == "updated"
+    assert any("issues/comments/7" in a for call in calls for a in call)
+
+
+def test_publish_posts_fresh_when_thread_continued(monkeypatch):
+    calls = []
+
+    def fake_gh(env, *args):
+        calls.append(args)
+        if args[:2] == ("api", "repos/a/b/issues/3/comments"):
+            return proc.ProcResult((), 0,
+                '[{"id":7,"body":"<!-- pr-review head:aaaaaaa -->"},'
+                '{"id":9,"body":"human reply"}]', "", False, 0)
+        return proc.ProcResult((), 0, "{}", "", False, 0)
+
+    monkeypatch.setattr(publish, "_gh", fake_gh)
+    out = publish.publish(None, _watched(), {}, 3, "changes_required",
+                          [], "abc1234")
+    assert out["action"] == "created"     # fresh comment, old one kept
+
+
+def test_approve_only_with_opt_in(monkeypatch):
+    calls = []
+    monkeypatch.setattr(publish, "_gh",
+                        lambda e, *a: (calls.append(a),
+                                       proc.ProcResult((), 0, "[]",
+                                                       "", False, 0))[1])
+    out = publish.publish(None, _watched(auto_approve=False), {}, 3,
+                          "approve", [], "abc1234")
+    assert not out["approved"]
+    assert not any(c[:2] == ("pr", "review") for c in calls)
+
+    calls.clear()
+    out = publish.publish(None, _watched(auto_approve=True), {}, 3,
+                          "approve", [], "abc1234")
+    assert out["approved"]
+
+    calls.clear()
+    out = publish.publish(None, _watched(auto_approve=True), {}, 3,
+                          "error", [], "abc1234")
+    assert not out["approved"]             # FR-P2: error never approves
+
+
+def test_error_verdict_comment(monkeypatch):
+    bodies = []
+    monkeypatch.setattr(
+        publish, "_gh",
+        lambda e, *a: (bodies.append(a),
+                       proc.ProcResult((), 0, "[]", "", False, 0))[1])
+    publish.publish(None, _watched(), {}, 3, "error", [], "abc1234")
+    posted = " ".join(x for call in bodies for x in call)
+    assert "could not complete" in posted                  # FR-P3
