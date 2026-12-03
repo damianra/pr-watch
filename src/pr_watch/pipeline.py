@@ -157,6 +157,15 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                                 prompt_diff, notes, sig, outcome,
                                 time_left=remaining))
                     llm_ran = True
+                    if (verdict != "approve" and not llm_findings
+                            and not detail):
+                        # never publish a bare non-approve verdict —
+                        # the tail of the agent output explains it
+                        tail = ((agent_res.stdout or "")[-300:].strip()
+                                if agent_res else "")
+                        detail = ("agent verdict without findings"
+                                  + (f" — output tail: {tail}"
+                                     if tail else ""))
                 checks = _checks(outcome, llm_findings)
     except Exception as exc:                             # FR-P3 boundary
         verdict, detail = "error", str(exc)
