@@ -88,6 +88,7 @@ class Config:
     state_dir: Path = DEFAULT_STATE_DIR
     cache_dir: Path = DEFAULT_CACHE_DIR
     state_ttl_days: int = 30
+    metrics_ttl_days: int = 90
     agent: AgentConfig = field(default_factory=AgentConfig)
     resources: Resources = field(default_factory=Resources)
     watched_repos: tuple[WatchedRepo, ...] = ()
@@ -208,6 +209,7 @@ def load(path: Path | None = None) -> Config:
         state_dir=_expand(str(data.get("state_dir", DEFAULT_STATE_DIR))),
         cache_dir=_expand(str(data.get("cache_dir", DEFAULT_CACHE_DIR))),
         state_ttl_days=int(data.get("state_ttl_days", 30)),
+        metrics_ttl_days=int(data.get("metrics_ttl_days", 90)),
         agent=_agent(data.get("agent")),
         resources=_resources(data.get("resources")),
         watched_repos=_watched(data.get("watched_repos", [])))
