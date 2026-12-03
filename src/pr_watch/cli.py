@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from . import config as cfg
-from . import checkout, pipeline, watcher
+from . import checkout, pipeline, telemetry, watcher
 from .state import State
 
 
@@ -44,6 +44,21 @@ def _status(conf: cfg.Config) -> int:
         verdict = r.result.get("verdict", "")
         print(f"  - {r.repo}#{r.pr}  {r.sha7}  {r.status}"
               f"  {verdict}  {r.run_at}")
+
+    wk = telemetry.weekly_summary(conf)                  # FR-S6
+    if wk:
+        print("last 7 days:")
+        print(f"  {wk['runs']} validations "
+              f"({wk['llm_runs']} delegated reviews) — "
+              f"{wk['changes_required']} changes-required, "
+              f"{wk['errors']} errors")
+        print(f"  findings caught: {wk['blockers']} blockers, "
+              f"{wk['warnings']} warnings")
+        print(f"  tokens: {wk['prompt_tokens']:,} prompt / "
+              f"{wk['completion_tokens']:,} completion")
+        if wk["approved"]:
+            print(f"  {wk['approved']} PRs approved, avg "
+                  f"{wk['avg_heads_to_approve']} head(s) to approve")
     return 0
 
 

@@ -9,11 +9,12 @@ manual-review note) rather than crashing the daemon.
 from __future__ import annotations
 
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
 from . import agent, checkout, config as cfg, proc, publish, review
-from . import signals, steps, watcher
+from . import signals, steps, telemetry, watcher
 from .state import State, TERMINAL
 
 
@@ -112,6 +113,9 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
     agent_res = None
     metrics: dict[str, Any] = {}
     llm_ran = False
+    started = time.time()
+    t0 = time.monotonic()
+    error_kind = ""
     try:
         with state.repo_lock(cand.repo):
             co = checkout.Checkout(conf, env)
@@ -141,6 +145,7 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                 checks = _checks(outcome, llm_findings)
     except Exception as exc:                             # FR-P3 boundary
         verdict, detail = "error", str(exc)
+        error_kind = type(exc).__name__
 
     if len(checks) > 30:
         checks = checks[:30] + [{
@@ -161,17 +166,23 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                + (f", and a delegated `{conf.agent.preset}` review."
                   if llm_ran else "."))
     metrics_line = _metrics_line(outcome, agent_res, metrics)
-    pub = publish.publish(watched, env, cand.pr, verdict, checks,
-                          cand.head_sha, summary=summary,
-                          result=detail or verdict,
-                          note=("dry-run" if dry_run else ""),
-                          validated_line=(watched.sandbox
-                                          if outcome.sandboxed
-                                          else ""),
-                          metrics=metrics_line,
-                          dry_run=dry_run)
     result["metrics"] = metrics_line
-    result["publish"] = pub
+    try:
+        result["publish"] = publish.publish(
+            watched, env, cand.pr, verdict, checks,
+            cand.head_sha, summary=summary,
+            result=detail or verdict,
+            note=("dry-run" if dry_run else ""),
+            validated_line=(watched.sandbox
+                            if outcome.sandboxed else ""),
+            metrics=metrics_line,
+            dry_run=dry_run)
+    finally:
+        telemetry.record(conf, cand, result, outcome, metrics,
+                         agent_res, llm_ran,
+                         duration_s=time.monotonic() - t0,
+                         started=started, error_kind=error_kind,
+                         dry_run=dry_run)                          # FR-S6
     return result
 
 

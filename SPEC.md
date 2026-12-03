@@ -230,6 +230,17 @@ get approved* — as a single process runnable on a personal machine.
   30), per-run logs rotate, and each run records duration, findings
   count and step results — lightweight local telemetry for tuning,
   no external sink.
+- **FR-S6.** Each completed validation persists business metrics to a
+  local SQLite database (`metrics.db` under `state_dir`, stdlib
+  `sqlite3`, WAL mode): one `runs` row (verdict, duration, step
+  counts, `llm_ran`, agent preset/duration, token usage, findings by
+  severity, publish action, error kind, `dry_run` flag), one
+  `findings` row each, one `steps` row each, and a `prs` row tracking
+  convergence (distinct heads validated until `approve`). Recording
+  is best-effort — a telemetry failure never fails a validation.
+  `metrics_ttl_days` (default 90) bounds retention;
+  `pr-watch status` prints a 7-day aggregate.
+
 
 ### 3.7 Auth & environment
 
@@ -339,6 +350,7 @@ pr-watch/
 │   ├── review.py           # FR-L2..L4/L7 prompt build + verdict parse
 │   ├── publish.py          # FR-P1..P5 comment + approve
 │   ├── pipeline.py         # FR-S2..S4 validate() orchestration
+│   ├── telemetry.py        # FR-S6 SQLite metrics (runs/findings/steps/prs)
 │   ├── state.py            # FR-S1..S3
 │   ├── proc.py             # argv-only subprocess helper (FR-D4/R2)
 │   └── cli.py              # run|once|status|dry-run
