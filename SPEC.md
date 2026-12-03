@@ -132,6 +132,12 @@ get approved* — as a single process runnable on a personal machine.
   preserves the dependency delta (packages added/removed/updated).
   The raw diff stays in the run logs; the model sees the summary
   inside the FR-R5 budget.
+- **FR-D9.** With `sandbox: docker` each step's container is named
+  (`pr-watch-<pid>-<idx>`) and force-removed after the step finishes
+  (`docker rm -f`, best-effort). `docker run --rm` alone is not
+  enough: on timeout the client is SIGKILLed while the container
+  keeps running orphaned inside the daemon — a hung step must not
+  leak a live (still-capped, still-isolated) container.
 
 ### 3.4 LLM validation
 
