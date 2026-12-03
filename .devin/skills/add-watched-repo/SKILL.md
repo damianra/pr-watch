@@ -32,7 +32,19 @@ steps:
 
 No `shell=True` anywhere; argv lists only (repo AGENTS rule).
 
-## 3. Verify
+## 3. Corporate-org auth check (SPEC.md FR-A)
+
+The watcher runs `gh` with your login by default. For a corporate org:
+
+- `repo` scope suffices for comment + review on github.com.
+- If the org enforces SAML SSO, the token must be SSO-authorized for
+  the org (PAT: "Configure SSO"; or `gh auth refresh`).
+- If your `gh` login cannot see the org, put `GH_TOKEN` (and
+  `GH_HOST` only for Enterprise hosts) in
+  `~/.config/pr-watch/.env` — it overrides `gh auth` per subprocess,
+  never stored in the repo or config.
+
+## 4. Verify
 
 - `pr-watch dry-run <owner/repo#n>` on an open PR.
 - Confirm the verdict comment lands and the sha7 marker matches head.

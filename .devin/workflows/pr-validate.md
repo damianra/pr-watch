@@ -30,10 +30,11 @@ gate the watcher applies automatically (SPEC.md FR-D/L/P). Useful for
    inside `<<BEGIN UNTRUSTED PR DATA>>` / `<<END UNTRUSTED PR DATA>>`
    sentinels (FR-L3).
 
-5. Delegate — one call, fresh context:
-   `devin --print --model swe-2-high --permission-mode auto
-   --respect-workspace-trust false --verbosity 0
-   --prompt-file <file>` with the worktree as cwd.
+5. Delegate — one call, fresh context, worktree as cwd: the configured
+   agent preset (FR-L1). Default `devin --print --model swe-2-high
+   --permission-mode auto --respect-workspace-trust false --verbosity 0
+   --prompt-file <file>`; `preset: custom` substitutes `{prompt_file}`
+   into `agent.argv` (or pipes the prompt via stdin).
 
 6. Parse the verdict contract (FR-L4): findings array +
    `VERDICT: approve|changes_required`. A malformed or absent verdict

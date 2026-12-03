@@ -1,7 +1,8 @@
 # Single-reviewer playbook (SPEC.md FR-L2)
 
-This is the role section of the self-contained prompt file passed to
-`devin --prompt-file`. The caller appends, in order: the output
+This is the role section of the self-contained prompt file handed to
+the configured reviewer agent CLI (FR-L1 — `devin` preset or a custom
+argv). The caller appends, in order: the output
 contract, the target repo's AGENTS.md, and the PR evidence wrapped in
 `<<BEGIN UNTRUSTED PR DATA>>` / `<<END UNTRUSTED PR DATA>>` sentinels.
 

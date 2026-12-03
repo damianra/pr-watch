@@ -16,6 +16,8 @@ How to drive pr-watch once implemented. See `SPEC.md` for the contract.
 
 ## Where things live
 
+- Config: `~/.config/pr-watch/config.yaml`
+- Env overrides (`GH_TOKEN`/`GH_HOST`): `~/.config/pr-watch/.env`
 - State: `~/.local/state/pr-watch/state.json`
 - Repo mirrors: `~/.cache/pr-watch/repos/`
 - Logs: `~/.local/state/pr-watch/logs/`

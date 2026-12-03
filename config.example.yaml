@@ -4,12 +4,32 @@
 github_user: damianra          # assignee filter for FR-W1
 poll_interval: 120             # seconds; search API rate-limit floor is ~30
 
-model: swe-2-high              # devin CLI model for the reviewer (FR-L5)
-# permission_mode: auto
+# env_file: ~/.config/pr-watch/.env   # FR-A2 — KEY=VALUE pairs; GH_TOKEN /
+                                      # GH_HOST defined here apply to `gh`
+                                      # without touching `gh auth`.
+
+# Reviewer agent (FR-L1/L5) — devin is the default preset; `custom`
+# swaps in any non-interactive CLI through an argv template.
+agent:
+  preset: devin                # devin | custom
+  model: swe-2-high
+  # argv: [my-agent, run, --prompt-file, "{prompt_file}"]  # preset: custom
+  # prompt_via: file           # file ({prompt_file} placeholder) | stdin
+  timeout: 1800
+  # env_passthrough: [HTTPS_PROXY]     # extra env vars forwarded to the agent
 
 state_dir: ~/.local/state/pr-watch
 cache_dir: ~/.cache/pr-watch/repos
-max_parallel: 1                # FR-S2
+
+resources:                     # FR-R — stay a good neighbor while you deploy
+  max_parallel: 1              # FR-R1 — validations in flight globally
+  nice: 10                     # FR-R2 — subprocess scheduling niceness
+  validation_timeout: 1800     # FR-R3 — wall-clock cap per run, seconds
+  max_prompt_bytes: 524288     # FR-R5 — prompt evidence bound
+  container:                   # FR-R4 — only with sandbox: docker
+    cpus: "2.0"
+    memory: 4g
+    pids: 256
 
 watched_repos:
   - repo: owner/repo
