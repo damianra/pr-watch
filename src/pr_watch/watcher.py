@@ -30,6 +30,9 @@ class Candidate:
     pr: int
     title: str
     head_sha: str
+    base_ref: str = "main"
+    body: str = ""
+    author: str = ""
 
 
 def gh_api(env: dict[str, str], *args: str,
@@ -60,10 +63,17 @@ def search_assigned(user: str, env: dict[str, str],
     return data.get("items", [])
 
 
-def pr_head(repo: str, number: int, env: dict[str, str],
-            nice: int | None = None) -> tuple[str, bool]:
+def pr_meta(repo: str, number: int, env: dict[str, str],
+            nice: int | None = None) -> dict[str, Any]:
     data = gh_api(env, f"repos/{repo}/pulls/{number}", nice=nice)
-    return str(data["head"]["sha"]), bool(data.get("draft"))
+    return {
+        "head_sha": str(data["head"]["sha"]),
+        "draft": bool(data.get("draft")),
+        "base_ref": str(data["base"]["ref"]),
+        "title": str(data.get("title", "")),
+        "body": str(data.get("body") or ""),
+        "author": (data.get("user") or {}).get("login", ""),
+    }
 
 
 def poll(conf: cfg.Config, env: dict[str, str],
@@ -82,18 +92,20 @@ def poll(conf: cfg.Config, env: dict[str, str],
         if repo not in watched:                    # FR-W2 allowlist
             continue
         try:
-            head, draft = pr_head(repo, int(item["number"]), env,
-                                  nice=conf.resources.nice)
+            meta = pr_meta(repo, int(item["number"]), env,
+                           nice=conf.resources.nice)
         except GhError:
             continue
-        if draft:                                  # FR-W3
+        if meta["draft"]:                          # FR-W3
             continue
         if not state.needs_validation(repo, int(item["number"]),
-                                      head):       # FR-W4
+                                      meta["head_sha"]):  # FR-W4
             continue
-        out.append(Candidate(repo=repo, pr=int(item["number"]),
-                             title=str(item.get("title", "")),
-                             head_sha=head))
+        out.append(Candidate(
+            repo=repo, pr=int(item["number"]),
+            title=meta["title"], head_sha=meta["head_sha"],
+            base_ref=meta["base_ref"], body=meta["body"],
+            author=meta["author"]))
     return out, None
 
 

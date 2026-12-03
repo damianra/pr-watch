@@ -30,8 +30,13 @@ def _patch_gh(monkeypatch, items, heads):
     """heads: {(repo, n): (sha, draft)}"""
     monkeypatch.setattr(watcher, "search_assigned",
                         lambda user, env, nice=None: items)
-    monkeypatch.setattr(watcher, "pr_head",
-                        lambda repo, n, env, nice=None: heads[(repo, n)])
+
+    def meta(repo, n, env, nice=None):
+        sha, draft = heads[(repo, n)]
+        return {"head_sha": sha, "draft": draft, "base_ref": "main",
+                "title": "t", "body": "", "author": "u"}
+
+    monkeypatch.setattr(watcher, "pr_meta", meta)
 
 
 def test_poll_filters_allowlist_draft_and_dedup(tmp_path, monkeypatch):

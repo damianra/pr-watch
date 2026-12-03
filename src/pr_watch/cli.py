@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from . import config as cfg
-from . import watcher
+from . import pipeline, watcher
 from .state import State
 
 
@@ -47,9 +47,30 @@ def _status(conf: cfg.Config) -> int:
     return 0
 
 
+def _validate_all(conf: cfg.Config, env: dict[str, str],
+                  state: State, candidates: list[watcher.Candidate],
+                  dry_run: bool = False) -> int:
+    """Run the full pipeline for each candidate (FR-R1: sequential)."""
+    rc = 0
+    for c in candidates:
+        print(f"validating {c.repo}#{c.pr} ({c.head_sha[:7]})…")
+        try:
+            result = pipeline.validate(conf, env, state, c,
+                                       dry_run=dry_run)
+        except Exception as exc:
+            print(f"  error: {exc}", file=sys.stderr)
+            rc = 1
+            continue
+        print(f"  verdict: {result['verdict']}"
+              + (f" — {result['detail']}" if result.get("detail") else ""))
+        if result["verdict"] == "error":
+            rc = 1
+    return rc
+
+
 def _poll_report(conf: cfg.Config, env: dict[str, str],
                  state: State) -> int:
-    """One FR-W poll pass. Validation of candidates lands with FR-C/D."""
+    """FR-S3 one-shot: one poll pass + validate everything found."""
     candidates, err = watcher.poll(conf, env, state)
     if err:
         print(f"poll error: {err}", file=sys.stderr)
@@ -57,10 +78,7 @@ def _poll_report(conf: cfg.Config, env: dict[str, str],
     if not candidates:
         print("no PRs pending validation")
         return 0
-    print(f"{len(candidates)} PR(s) pending validation:")
-    for c in candidates:
-        print(f"  * {c.repo}#{c.pr}  {c.head_sha[:7]}  {c.title}")
-    return 0
+    return _validate_all(conf, env, state, candidates)
 
 
 def _run_loop(conf: cfg.Config, env: dict[str, str],
@@ -76,15 +94,25 @@ def _run_loop(conf: cfg.Config, env: dict[str, str],
                 print(f"poll error: {err}", file=sys.stderr)
             elif candidates:
                 idle = -1
-                print(f"{len(candidates)} PR(s) pending:")
-                for c in candidates:
-                    print(f"  * {c.repo}#{c.pr}  {c.head_sha[:7]}"
-                          f"  {c.title}")
+                _validate_all(conf, env, state, candidates)
             idle += 1
             time.sleep(watcher.next_interval(conf, idle))
     except KeyboardInterrupt:
         print("\nstopped")
         return 0
+
+
+def _dry_run(conf: cfg.Config, env: dict[str, str],
+             state: State, spec: str) -> int:
+    """FR-S4 — validate one PR without publishing anything."""
+    slug, _, num = spec.partition("#")
+    meta = watcher.pr_meta(slug, int(num), env,
+                           nice=conf.resources.nice)
+    cand = watcher.Candidate(
+        repo=slug, pr=int(num), title=meta["title"],
+        head_sha=meta["head_sha"], base_ref=meta["base_ref"],
+        body=meta["body"], author=meta["author"])
+    return _validate_all(conf, env, state, [cand], dry_run=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -116,10 +144,11 @@ def main(argv: list[str] | None = None) -> int:
         return _poll_report(conf, env, state)
     if args.command == "run":
         return _run_loop(conf, env, state)
-    print(f"pr-watch: '{args.command}' is not implemented yet",
-          file=sys.stderr)
+    if args.command == "dry-run":
+        return _dry_run(conf, env, state, args.pr)
     return 2
 
 
 if __name__ == "__main__":
     sys.exit(main())
+
