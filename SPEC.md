@@ -279,7 +279,11 @@ get approved* — as a single process runnable on a personal machine.
   (`nice`/`ionice` where the platform allows); a platform without
   them degrades to a log note, never a failed run.
 - **FR-R3.** `resources.validation_timeout` (default 1800 s) bounds
-  the whole run; expiry kills the process group and records `error`.
+  the whole run: each step's own timeout is clamped to the remaining
+  budget inside `run_steps` (a step that would overflow is skipped
+  with an `info` finding), the agent timeout is clamped likewise, and
+  a phase-boundary check records `error` when the budget is already
+  exhausted.
 - **FR-R4.** With `sandbox: docker`, `resources.container`
   (`cpus`, `memory`, `pids`) maps to the runtime's `--cpus`,
   `--memory` and `--pids-limit` flags.

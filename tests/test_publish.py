@@ -146,3 +146,21 @@ def test_approve_skipped_when_head_moved(monkeypatch):
     assert not out["approved"]
     assert "head moved" in out["action"]
     assert not any(c[:2] == ("pr", "review") for c in calls)
+
+
+def test_approve_fails_closed_on_recheck_error(monkeypatch):
+    """FR-P2 — if the head re-check itself fails, do NOT approve."""
+    calls = []
+
+    def fake_gh(e, *a):
+        calls.append(a)
+        if a[0:1] == ("api",) and "pulls" in a[1]:
+            return proc.ProcResult((), 1, "", "boom", False, 0)
+        return proc.ProcResult((), 0, "[]", "", False, 0)
+
+    monkeypatch.setattr(publish, "_gh", fake_gh)
+    out = publish.publish(_watched(auto_approve=True), {}, 3,
+                          "approve", [], "abc1234")
+    assert not out["approved"]
+    assert "re-check failed" in out["action"]
+    assert not any(c[:2] == ("pr", "review") for c in calls)

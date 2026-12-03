@@ -123,10 +123,10 @@ def _scan_findings(text: str,
             continue
         items = ([f for f in data if isinstance(f, dict)]
                  if isinstance(data, list) else [])
-        if items and (not strict
-                      or all("severity" in f and
-                             any(k in f for k in _RICH_KEYS)
-                             for f in items)):
+        if items and all("severity" in f for f in items) and (
+                not strict
+                or all(any(k in f for k in _RICH_KEYS)
+                       for f in items)):
             findings = items
         pos += 1
     return findings

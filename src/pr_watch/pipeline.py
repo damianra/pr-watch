@@ -129,8 +129,10 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                 diff_files = sig.get("files", [])
                 prompt_diff, notes = signals.summarize_diff(
                     diff_text, conf.resources.max_prompt_bytes)
+                deadline = t0 + conf.resources.validation_timeout
                 outcome = steps.run_steps(conf, watched, wt, env,
-                                          diff_files, sig)
+                                          diff_files, sig,
+                                          deadline=deadline)
                 if sig.get("no_declared_scope"):       # FR-D1
                     outcome.findings.append({
                         "severity": "info", "name": "scope",
@@ -161,8 +163,10 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                             and not detail):
                         # never publish a bare non-approve verdict —
                         # the tail of the agent output explains it
-                        tail = ((agent_res.stdout or "")[-300:].strip()
-                                if agent_res else "")
+                        raw = ((agent_res.stdout or "")[-300:]
+                               if agent_res else "")
+                        tail = " ".join(raw.split())          # no
+                        tail = tail.replace("\x1b", "")[:200]  # ANSI/ctrl
                         detail = ("agent verdict without findings"
                                   + (f" — output tail: {tail}"
                                      if tail else ""))
@@ -250,7 +254,7 @@ def _review(conf: cfg.Config, co: checkout.Checkout, wt: Path,
 
     if res.timed_out:
         return ("error", [],
-                f"agent timed out after {conf.agent.timeout}s",
+                f"agent timed out after {agent_timeout:.0f}s",
                 res, metrics)
     if res.exit_code != 0:
         return ("error", [],

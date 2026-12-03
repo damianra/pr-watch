@@ -182,9 +182,13 @@ def publish(watched: Any, env: dict[str, str],
     if approve and watched.auto_approve:
         res = _gh(env, "api", f"repos/{watched.name}/pulls/{pr}",
                   "--jq", ".head.sha")
-        if res.exit_code == 0 and res.stdout.strip() != head_sha:
-            out["action"] += ("; approval skipped — head moved to "
-                              + res.stdout.strip()[:7])
+        new_head = res.stdout.strip()
+        if res.exit_code != 0 or new_head != head_sha:
+            out["action"] += (
+                "; approval skipped — "
+                + (f"head moved to {new_head[:7]}"
+                   if res.exit_code == 0
+                   else "head re-check failed"))
             return out
         res = _gh(env, "pr", "review", str(pr), "-R", watched.name,
                   "--approve")
