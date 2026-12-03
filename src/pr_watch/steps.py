@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -271,7 +272,8 @@ def _related_paths(sig: dict[str, Any]) -> list[str]:
 def run_steps(conf: cfg.Config, watched: cfg.WatchedRepo,
               worktree: Path, runtime_env: dict[str, str],
               diff_files: list[str],
-              sig: dict[str, Any] | None = None) -> StepsOutcome:
+              sig: dict[str, Any] | None = None,
+              deadline: float | None = None) -> StepsOutcome:
     """Resolve + execute FR-D2 steps. Returns results + findings — the
     caller turns them into prompt evidence / verdict."""
     out = StepsOutcome()
@@ -296,6 +298,16 @@ def run_steps(conf: cfg.Config, watched: cfg.WatchedRepo,
     related = _related_paths(sig or {})
 
     for idx, step in enumerate(steps):
+        step_timeout = step.timeout
+        if deadline is not None:                    # FR-R3 — the
+            left = deadline - time.monotonic()      # whole-run cap
+            if left <= 0:                           # clamps/surfaces
+                out.findings.append({               # inside the loop
+                    "severity": "info", "name": "step skipped",
+                    "detail": f"{step.name} skipped — "
+                              "validation_timeout budget exhausted"})
+                break
+            step_timeout = min(step_timeout, left)
         argv = list(step.argv)
         if step.scope == "related" and related:
             argv += related                     # FR-D7
@@ -319,7 +331,7 @@ def run_steps(conf: cfg.Config, watched: cfg.WatchedRepo,
         proc_env = (runtime_env if watched.sandbox == "docker" else senv)
         try:
             res = proc.run(full, cwd=worktree, env=proc_env,
-                           timeout=step.timeout,
+                           timeout=step_timeout,
                            nice=conf.resources.nice)
         finally:
             # FR-D9 — a timed-out OR crashed client leaves an orphan

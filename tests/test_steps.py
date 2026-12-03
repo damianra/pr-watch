@@ -234,3 +234,32 @@ def test_proc_kills_pgid_on_non_timeout_error(monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         proc.run(["true"])
     assert killed
+
+
+def test_run_steps_deadline_clamps_and_skips(wt, monkeypatch):
+    """FR-R3 — steps clamp to the run deadline; overflowed steps are
+    skipped with an info finding, not run."""
+    (wt / "pr-watch.yaml").write_text("""steps:
+  - {name: a, argv: [x], timeout: 600}
+  - {name: b, argv: [y]}
+""")
+    conf = cfg.Config(github_user="x")
+    seen = []
+    calls = [0]
+    clock = [steps.time.monotonic()]
+
+    def fake_run(argv, **kw):
+        seen.append(kw.get("timeout"))
+        calls[0] += 1
+        clock[0] += 5000                  # burn the budget
+        return proc.ProcResult(argv=tuple(argv), exit_code=0,
+                               stdout="", stderr="", timed_out=False,
+                               duration_s=0.1)
+
+    monkeypatch.setattr(steps.proc, "run", fake_run)
+    monkeypatch.setattr(steps.time, "monotonic", lambda: clock[0])
+    out = steps.run_steps(conf, _watched(sandbox="none"), wt, {},
+                          [], None, deadline=clock[0] + 100.0)
+    assert seen[0] == 100.0                         # clamped to budget
+    assert len(out.results) == 1                    # b never ran
+    assert any(f["name"] == "step skipped" for f in out.findings)

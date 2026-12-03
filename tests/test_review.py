@@ -119,3 +119,21 @@ def test_skip_on_required_failure():
         {"severity": "warning", "name": "step failed: lint",
          "detail": "exit 1"}])
     assert not review.should_skip_llm(warn, True)
+
+
+def test_findings_after_verdict_strict_fallback():
+    """Array emitted AFTER VERDICT: contract-shaped entries are
+    accepted, echoed mechanical_findings are not."""
+    out = ('VERDICT: changes_required\n'
+           '[{"severity": "blocker", "file": "a.py", "title": "t",'
+           ' "impact": "i", "problem": "p", "fix": "f"}]\n')
+    verdict, findings = review.parse_verdict(out)
+    assert verdict == "changes_required"
+    assert findings[0]["title"] == "t"
+
+    # echoed mechanical findings (name/detail only) must NOT pass
+    out = ('VERDICT: approve\n'
+           '[{"severity": "info", "name": "step: x",'
+           ' "detail": "passed"}]\n')
+    verdict, findings = review.parse_verdict(out)
+    assert verdict == "approve" and findings == []

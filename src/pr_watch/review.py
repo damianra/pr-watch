@@ -91,25 +91,45 @@ def parse_verdict(output: str) -> tuple[str, list[dict[str, Any]]]:
     verdict = verdicts[-1].group(1).lower()
     # findings live before the final VERDICT line — an echoed array
     # after it can't hijack the published list
-    scan = output[:verdicts[-1].start()]
+    findings = _scan_findings(output[:verdicts[-1].start()])
+    if not findings:
+        # fallback: the agent emitted the array AFTER the verdict —
+        # accept only contract-shaped arrays (severity + a rich
+        # finding field), so echoed mechanical_findings can't pass
+        findings = _scan_findings(output[verdicts[-1].end():],
+                                  strict=True)
+    return verdict, findings
 
+
+#: fields that only contract findings carry — mechanical findings
+#: (name/detail/severity) never have these
+_RICH_KEYS = ("file", "title", "impact", "problem", "fix", "action")
+
+
+def _scan_findings(text: str,
+                   strict: bool = False) -> list[dict[str, Any]]:
+    """Last JSON array of finding-looking dicts in ``text``."""
     findings: list[dict[str, Any]] = []
     decoder = json.JSONDecoder()
     pos = 0
     while True:                                  # scan each '[' candidate
-        pos = scan.find("[", pos)
+        pos = text.find("[", pos)
         if pos < 0:
             break
         try:
-            data, _end = decoder.raw_decode(scan[pos:])
+            data, _end = decoder.raw_decode(text[pos:])
         except json.JSONDecodeError:
             pos += 1
             continue
-        if (isinstance(data, list) and (not data or
-                isinstance(data[0], dict) and "severity" in data[0])):
-            findings = [f for f in data if isinstance(f, dict)]
+        items = ([f for f in data if isinstance(f, dict)]
+                 if isinstance(data, list) else [])
+        if items and all("severity" in f for f in items) and (
+                not strict
+                or all(any(k in f for k in _RICH_KEYS)
+                       for f in items)):
+            findings = items
         pos += 1
-    return verdict, findings
+    return findings
 
 
 def should_skip_llm(outcome: steps.StepsOutcome,

@@ -129,8 +129,10 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                 diff_files = sig.get("files", [])
                 prompt_diff, notes = signals.summarize_diff(
                     diff_text, conf.resources.max_prompt_bytes)
+                deadline = t0 + conf.resources.validation_timeout
                 outcome = steps.run_steps(conf, watched, wt, env,
-                                          diff_files, sig)
+                                          diff_files, sig,
+                                          deadline=deadline)
                 if sig.get("no_declared_scope"):       # FR-D1
                     outcome.findings.append({
                         "severity": "info", "name": "scope",
@@ -140,6 +142,13 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
 
                 llm_findings: list[dict[str, Any]] = []
                 llm_ran = False
+                remaining = conf.resources.validation_timeout - (
+                    time.monotonic() - t0)
+                if remaining <= 0:                      # FR-R3
+                    raise TimeoutError(
+                        f"validation_timeout "
+                        f"{conf.resources.validation_timeout}s "
+                        "exceeded")
                 if review.should_skip_llm(
                         outcome, conf.agent.skip_on_required_failure):
                     verdict = "changes_required"          # FR-L7
@@ -147,8 +156,20 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                 else:
                     verdict, llm_findings, detail, agent_res, metrics = (
                         _review(conf, co, wt, env, cand,
-                                prompt_diff, notes, sig, outcome))
+                                prompt_diff, notes, sig, outcome,
+                                time_left=remaining))
                     llm_ran = True
+                    if (verdict != "approve" and not llm_findings
+                            and not detail):
+                        # never publish a bare non-approve verdict —
+                        # the tail of the agent output explains it
+                        raw = ((agent_res.stdout or "")[-300:]
+                               if agent_res else "")
+                        tail = " ".join(raw.split())          # no
+                        tail = tail.replace("\x1b", "")[:200]  # ANSI/ctrl
+                        detail = ("agent verdict without findings"
+                                  + (f" — output tail: {tail}"
+                                     if tail else ""))
                 checks = _checks(outcome, llm_findings)
     except Exception as exc:                             # FR-P3 boundary
         verdict, detail = "error", str(exc)
@@ -197,7 +218,8 @@ def _review(conf: cfg.Config, co: checkout.Checkout, wt: Path,
             env: dict[str, str], cand: watcher.Candidate,
             prompt_diff: str, notes: list[str],
             sig: dict[str, Any],
-            outcome: steps.StepsOutcome
+            outcome: steps.StepsOutcome,
+            time_left: float | None = None
             ) -> tuple[str, list, str, proc.ProcResult | None, dict]:
     """FR-L — build the prompt, invoke the agent once, parse.
 
@@ -222,14 +244,17 @@ def _review(conf: cfg.Config, co: checkout.Checkout, wt: Path,
         fh.write(prompt)
         prompt_path = Path(fh.name)
     try:
+        agent_timeout = conf.agent.timeout
+        if time_left is not None:
+            agent_timeout = min(agent_timeout, max(1.0, time_left))
         res, metrics = agent.run_agent(conf, wt, prompt_path, prompt,
-                                       env)
+                                       env, timeout=agent_timeout)
     finally:
         prompt_path.unlink(missing_ok=True)
 
     if res.timed_out:
         return ("error", [],
-                f"agent timed out after {conf.agent.timeout}s",
+                f"agent timed out after {agent_timeout:.0f}s",
                 res, metrics)
     if res.exit_code != 0:
         return ("error", [],

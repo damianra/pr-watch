@@ -96,10 +96,13 @@ def test_publish_posts_fresh_when_thread_continued(monkeypatch):
 
 def test_approve_only_with_opt_in(monkeypatch):
     calls = []
-    monkeypatch.setattr(publish, "_gh",
-                        lambda e, *a: (calls.append(a),
-                                       proc.ProcResult((), 0, "[]",
-                                                       "", False, 0))[1])
+
+    def fake_gh(e, *a):
+        calls.append(a)
+        out = "abc1234" if a[0:1] == ("api",) and "pulls" in a[1]             else "[]"
+        return proc.ProcResult((), 0, out, "", False, 0)
+
+    monkeypatch.setattr(publish, "_gh", fake_gh)
     out = publish.publish(_watched(auto_approve=False), {}, 3,
                           "approve", [], "abc1234")
     assert not out["approved"]
@@ -125,3 +128,39 @@ def test_error_verdict_comment(monkeypatch):
     publish.publish(_watched(), {}, 3, "error", [], "abc1234")
     posted = " ".join(x for call in bodies for x in call)
     assert "could not complete" in posted                  # FR-P3
+
+
+def test_approve_skipped_when_head_moved(monkeypatch):
+    """FR-P2 — a mid-run push must not get this verdict's approval."""
+    calls = []
+
+    def fake_gh(e, *a):
+        calls.append(a)
+        out = "def5678" if a[0:1] == ("api",) and "pulls" in a[1] \
+            else "[]"
+        return proc.ProcResult((), 0, out, "", False, 0)
+
+    monkeypatch.setattr(publish, "_gh", fake_gh)
+    out = publish.publish(_watched(auto_approve=True), {}, 3,
+                          "approve", [], "abc1234")
+    assert not out["approved"]
+    assert "head moved" in out["action"]
+    assert not any(c[:2] == ("pr", "review") for c in calls)
+
+
+def test_approve_fails_closed_on_recheck_error(monkeypatch):
+    """FR-P2 — if the head re-check itself fails, do NOT approve."""
+    calls = []
+
+    def fake_gh(e, *a):
+        calls.append(a)
+        if a[0:1] == ("api",) and "pulls" in a[1]:
+            return proc.ProcResult((), 1, "", "boom", False, 0)
+        return proc.ProcResult((), 0, "[]", "", False, 0)
+
+    monkeypatch.setattr(publish, "_gh", fake_gh)
+    out = publish.publish(_watched(auto_approve=True), {}, 3,
+                          "approve", [], "abc1234")
+    assert not out["approved"]
+    assert "re-check failed" in out["action"]
+    assert not any(c[:2] == ("pr", "review") for c in calls)
