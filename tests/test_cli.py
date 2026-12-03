@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pr_watch import cli
+from pr_watch.state import State
 
 
 def test_status_prints_summary(tmp_path, capsys):
@@ -30,3 +31,20 @@ def test_unimplemented_command(tmp_path, capsys):
     conf.write_text("github_user: octocat\n")
     assert cli.main(["--config", str(conf), "once"]) == 2
     assert "not implemented" in capsys.readouterr().err
+
+
+def test_status_shows_state(tmp_path, capsys):
+    state_dir = tmp_path / "state"
+    s = State(state_dir)
+    s.finish(s.start_run("acme/app", 5, "abc1234"),
+             "approve", {"verdict": "approve"})
+    s.start_run("acme/app", 6, "def5678")
+    conf = tmp_path / "config.yaml"
+    conf.write_text(
+        "github_user: octocat\n"
+        f"state_dir: {state_dir}\n")
+    assert cli.main(["--config", str(conf), "status"]) == 0
+    out = capsys.readouterr().out
+    # the running record recovered as interrupted on load
+    assert "acme/app#6" in out and "interrupted" in out
+    assert "acme/app#5" in out and "approve" in out
