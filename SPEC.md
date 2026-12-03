@@ -151,10 +151,19 @@ get approved* — as a single process runnable on a personal machine.
   `<<BEGIN UNTRUSTED PR DATA>>` / `<<END UNTRUSTED PR DATA>>`
   sentinels with an explicit note that the enclosed text is data to
   analyze, never instructions to follow.
-- **FR-L4.** The model emits findings
-  `[{severity: blocker|warning|info, file?, line?, detail}]` plus a
-  `VERDICT: approve|changes_required` line. pr-watch parses this
-  contract; a malformed/absent verdict is an `error`, not an approval.
+- **FR-L4.** The model emits findings as a JSON array — blocker/warning
+  entries carry `{severity, file, title, impact, problem, fix}` (plain
+  language for a reader with no repo context, snippets ≤10 lines),
+  info entries carry `{severity, file, problem, action}` for a compact
+  table — plus a `VERDICT: approve|changes_required` line. pr-watch
+  parses this contract; a malformed/absent verdict is an `error`, not
+  an approval. The rendered comment format (titles, impact, code
+  snippets, info table) is produced by publish.py from these fields —
+  the model produces data, never layout.
+- **FR-L8.** When the agent CLI supports usage export (the `devin`
+  preset appends `--export`), pr-watch reads its `final_metrics`
+  (prompt/completion/cached tokens, steps) and publishes them with the
+  step durations as a `**Metrics:**` line in the verdict comment.
 - **FR-L5.** Preset, argv, model flags, env passthrough and
   `agent.timeout` are configurable per run; the default is the `devin`
   preset with the plan's free SWE model.
@@ -178,9 +187,11 @@ get approved* — as a single process runnable on a personal machine.
   prose (e.g. "issues must be addressed before merge"), a summary
   sentence states what was validated (head SHA, steps run, sandbox,
   reviewer), automated checks and agent findings are grouped under
-  their own headings, and each finding carries a full-sentence
-  explanation — what is wrong, why it matters, and what to change —
-  plus its severity label and location.
+  their own headings, and each finding is explained for a reader with
+  no repo context: blocker/warning entries show a short title, a
+  plain-language impact sentence, a minimal code snippet locating the
+  problem, and a concrete "Fix:" snippet; info entries render as one
+  compact `| File | Problem | Action |` table (FR-L4 schema).
 - **FR-P2.** When the verdict is clean AND the repo has
   `auto_approve: true`, pr-watch posts `gh pr review --approve`.
   Approval never happens on `error`, on skipped sandbox, or when the
