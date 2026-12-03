@@ -7,3 +7,4 @@ steps:
     timeout: 300
     required: true
     net: false
+    # scope: related            # FR-D7 — append only diff-related test paths

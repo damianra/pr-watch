@@ -65,6 +65,10 @@ get approved* — as a single process runnable on a personal machine.
 - **FR-W4.** A PR is enqueued when `(repo, pr_number, head_sha)` has no
   terminal record in state. A head SHA change re-enqueues the PR
   (stale-head revalidation).
+- **FR-W5.** `adaptive_poll` (default false): when enabled and the
+  queue stays empty across consecutive polls, the interval grows
+  exponentially up to `poll_max` (default 4× `poll_interval`); any
+  discovered PR resets it to `poll_interval`.
 
 ### 3.2 Checkout
 
@@ -97,7 +101,9 @@ get approved* — as a single process runnable on a personal machine.
   `none` runs steps directly in the worktree and the report marks
   the run as unsandboxed — meant for trusted repos whose validation
   needs a live dev stack (e.g. a multi-container app the user
-  already has deployed).
+  already has deployed). Every tier may bind-mount `cache_dirs`
+  (e.g. the pnpm store, npm/pip caches) read-write so steps reuse
+  downloaded packages across runs instead of re-fetching them.
 - **FR-D4.** Every subprocess is an argv list; `shell=True` is
   forbidden. Long-running steps use `start_new_session=True` and
   register the pgid for cleanup on timeout.
@@ -105,6 +111,27 @@ get approved* — as a single process runnable on a personal machine.
   allowlisted variables only (`PATH`, `LANG`, a sandbox-private
   `HOME`, proxy vars) — so `GH_TOKEN` and friends never reach
   PR-controlled code regardless of sandbox mode.
+- **FR-D6.** Step resolution order: `pr-watch.yaml` contract →
+  per-repo `validate_command` → ecosystem autodetect. Autodetect maps
+  manifests/lockfiles to canonical commands — `pnpm-lock.yaml` or
+  `packageManager: pnpm*` → `pnpm test`, `yarn.lock` → `yarn test`,
+  `bun.lock*` → `bun test`, `uv.lock`/`pyproject.toml` →
+  `uv run pytest`, `poetry.lock` → `poetry run pytest`,
+  `go.mod` → `go test ./...`, `Cargo.toml` → `cargo test`,
+  `package.json` fallback → `npm test`. Autodetected steps are never
+  `required`.
+- **FR-D7.** Diff-aware trimming: when every changed file is
+  non-code (docs, LICENSE, assets), fallback/autodetected steps are
+  skipped — an explicit `pr-watch.yaml` contract still runs. A step
+  may declare `scope: related` to get only the FR-D1 `related_tests`
+  paths appended to its argv — opt-in per step, since full-suite
+  coverage stays the repo's choice.
+- **FR-D8.** Before prompt assembly, generated-file diffs (lockfiles
+  incl. `pnpm-lock.yaml`/`package-lock.json`/`yarn.lock`, `*.min.*`,
+  vendored, generated markers) collapse to a one-line summary that
+  preserves the dependency delta (packages added/removed/updated).
+  The raw diff stays in the run logs; the model sees the summary
+  inside the FR-R5 budget.
 
 ### 3.4 LLM validation
 
@@ -135,6 +162,11 @@ get approved* — as a single process runnable on a personal machine.
   the agent CLI's own auth/config applies. `agent.env_passthrough`
   may forward selected variable names to the agent's environment;
   nothing else is injected.
+- **FR-L7.** `agent.skip_on_required_failure` (default true): when a
+  required FR-D2 step fails, the agent call is skipped and the run
+  ends `changes_required` on mechanical evidence — the PR must be
+  fixed and re-validated anyway, so the model call buys nothing.
+  The published comment still shows the step results.
 
 ### 3.5 Publishing
 
@@ -151,6 +183,10 @@ get approved* — as a single process runnable on a personal machine.
 - **FR-P4.** Comment marker convention matches quality-gate's
   (`<!-- pr-review head:<sha7> -->`) so both systems can coexist on
   the same PR without misreading each other.
+- **FR-P5.** When a previous verdict comment exists on the PR
+  (`find_verdict_comment`), pr-watch edits it in place with the new
+  verdict instead of posting another — one comment per PR whose
+  marker carries the current head SHA.
 
 ### 3.6 State & runtime
 
@@ -165,6 +201,11 @@ get approved* — as a single process runnable on a personal machine.
   restart.
 - **FR-S4.** `pr-watch status` prints the queue and last results;
   `pr-watch dry-run <pr>` validates without publishing.
+- **FR-S5.** `~/.local/state/pr-watch/` self-maintains: `state.json`
+  prunes records for closed PRs older than `state_ttl_days` (default
+  30), per-run logs rotate, and each run records duration, findings
+  count and step results — lightweight local telemetry for tuning,
+  no external sink.
 
 ### 3.7 Auth & environment
 
