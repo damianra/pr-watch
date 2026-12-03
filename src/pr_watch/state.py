@@ -154,7 +154,9 @@ class State:
 
     def finish(self, rec: RunRecord, status: str,
                result: dict[str, Any] | None = None) -> None:
-        assert status in TERMINAL
+        # ``interrupted`` is allowed — transient infra errors land here
+        # as non-terminal so FR-W4 re-enqueues the same head.
+        assert status in TERMINAL + (STATUS_INTERRUPTED,)
         rec.status = status
         rec.run_at = _now()
         rec.result = result or {}

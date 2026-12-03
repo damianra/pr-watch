@@ -109,6 +109,7 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
            else state.start_run(cand.repo, cand.pr, cand.head_sha))
     verdict = "error"
     detail = ""
+    transient = False
     checks: list[dict[str, Any]] = []
     outcome = steps.StepsOutcome()
     agent_res = None
@@ -174,6 +175,8 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
     except Exception as exc:                             # FR-P3 boundary
         verdict, detail = "error", str(exc)
         error_kind = type(exc).__name__
+        transient = isinstance(exc, (checkout.CheckoutError,
+                                     watcher.GhError))
 
     if len(checks) > 30:
         checks = checks[:30] + [{
@@ -183,8 +186,11 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
     result = {"verdict": verdict, "detail": detail,
               "checks": checks}
     if rec is not None:
-        state.finish(rec, verdict if verdict in TERMINAL else "error",
-                     result)
+        # transient infra failures are non-terminal — the same head
+        # re-enqueues on the next poll (FR-W4)
+        status = ("interrupted" if transient
+                  else (verdict if verdict in TERMINAL else "error"))
+        state.finish(rec, status, result)
     n_steps = len(outcome.results)
     scope = (f"{n_steps} automated step(s) "
              f"({'sandboxed: ' + watched.sandbox if outcome.sandboxed else 'unsandboxed'})"

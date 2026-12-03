@@ -12,6 +12,7 @@ URLs, argv or ``.git/config``.
 from __future__ import annotations
 
 import shutil
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -70,13 +71,32 @@ class Checkout:
 
     # ---- FR-C3 PR head fetch ---------------------------------------------
 
-    def fetch_pr_head(self, repo: str, pr: int) -> None:
+    def fetch_pr_head(self, repo: str, pr: int,
+                      expect: str = "") -> None:
         """Fetch ``refs/pull/<n>/head`` into a namespaced ref — covers
-        base-repo and fork heads alike."""
+        base-repo and fork heads alike. ``expect`` re-fetches until
+        the mirror actually contains that sha: GitHub updates
+        refs/pull/N/head a few seconds after the REST API already
+        reports the new head (push→poll race)."""
         mirror = self.ensure_mirror(repo)
-        _git(self.env, "-C", str(mirror), "fetch", "origin",
-             f"+refs/pull/{pr}/head:refs/pr-watch/{pr}",
-             nice=self.nice)
+        last_exc: Exception | None = None
+        for attempt in range(4):
+            _git(self.env, "-C", str(mirror), "fetch", "origin",
+                 f"+refs/pull/{pr}/head:refs/pr-watch/{pr}",
+                 nice=self.nice)
+            if not expect:
+                return
+            try:
+                _git(self.env, "-C", str(mirror), "rev-parse",
+                     "--verify", "--quiet", f"{expect}^{{commit}}",
+                     nice=self.nice)
+                return
+            except CheckoutError as exc:            # ref not updated
+                last_exc = exc                      # on GitHub yet
+                if attempt < 3:
+                    time.sleep(3)
+        raise last_exc or CheckoutError(
+            f"mirror never received head {expect[:7]}")
 
     # ---- FR-C2 ephemeral worktree -----------------------------------------
 
@@ -84,7 +104,7 @@ class Checkout:
     def worktree(self, repo: str, pr: int,
                  head_sha: str) -> Iterator[Path]:
         """Yield a detached worktree at ``head_sha``; always removed."""
-        self.fetch_pr_head(repo, pr)
+        self.fetch_pr_head(repo, pr, expect=head_sha)
         mirror = self.mirror_path(repo)
         wt = (self.worktrees_root()
               / f"{repo.replace('/', '__')}__{pr}-{head_sha[:7]}")
