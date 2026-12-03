@@ -25,7 +25,9 @@ gate the watcher applies automatically (SPEC.md FR-D/L/P). Useful for
    - Skip drafts; record every exit code.
 
 4. Build the prompt file for the single reviewer:
-   `prompts/reviewer.md` + output contract + target repo's AGENTS.md +
+   `prompts/reviewer.md` + output contract + the **base ref**'s
+   AGENTS.md (`git show` — never the PR worktree's copy, which is
+   attacker-controlled) +
    PR metadata, signals JSON and step logs — all PR-sourced content
    inside `<<BEGIN UNTRUSTED PR DATA>>` / `<<END UNTRUSTED PR DATA>>`
    sentinels (FR-L3).
@@ -33,7 +35,7 @@ gate the watcher applies automatically (SPEC.md FR-D/L/P). Useful for
 5. Delegate — one call, fresh context, worktree as cwd: the configured
    agent preset (FR-L1). Default `devin --print --model swe-2-high
    --permission-mode auto --respect-workspace-trust false --verbosity 0
-   --prompt-file <file>`; `preset: custom` substitutes `{prompt_file}`
+   --export <tmp.json> --prompt-file <file>`; `preset: custom` substitutes `{prompt_file}`
    into `agent.argv` (or pipes the prompt via stdin).
 
 6. Parse the verdict contract (FR-L4): findings array +

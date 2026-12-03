@@ -327,15 +327,22 @@ pr-watch/
 │   ├── config.py           # config.yaml + env_file loading (FR-A)
 │   ├── watcher.py          # FR-W1..W4 polling + dedup
 │   ├── checkout.py         # FR-C1..C3 mirror + worktree
-│   ├── signals.py          # FR-D1 (ported analyze_diff)
+│   ├── signals.py          # FR-D1 (ported analyze_diff) + FR-D8 summary
 │   ├── steps.py            # FR-D2..D4 step runner + sandbox + FR-R caps
-│   ├── agent.py            # FR-L1/L5 preset resolution + argv template
-│   ├── review.py           # FR-L2..L4 prompt build + verdict parse
-│   ├── publish.py          # FR-P1..P4 comment + approve
+│   ├── agent.py            # FR-L1/L5/L8 preset resolution + metrics
+│   ├── review.py           # FR-L2..L4/L7 prompt build + verdict parse
+│   ├── publish.py          # FR-P1..P5 comment + approve
+│   ├── pipeline.py         # FR-S2..S4 validate() orchestration
 │   ├── state.py            # FR-S1..S3
+│   ├── proc.py             # argv-only subprocess helper (FR-D4/R2)
 │   └── cli.py              # run|once|status|dry-run
+├── conftest.py             # puts src/ on sys.path — sandboxed steps
+│                           # test the worktree's code, not an
+│                           # editable-installed checkout
 ├── prompts/reviewer.md     # merged single-reviewer playbook
-└── tests/
+├── .github/workflows/ci.yml# pytest on push/PR
+├── .devin/                 # skills + delegated-workflow docs (§6)
+└── tests/                  # one test module per src module
 ```
 
 ## 8. Open items
