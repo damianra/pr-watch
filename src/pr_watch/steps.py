@@ -317,11 +317,15 @@ def run_steps(conf: cfg.Config, watched: cfg.WatchedRepo,
         # scrubbed via -e); bwrap gets the scrubbed env too — only the
         # --setenv vars exist inside anyway.
         proc_env = (runtime_env if watched.sandbox == "docker" else senv)
-        res = proc.run(full, cwd=worktree, env=proc_env,
-                       timeout=step.timeout, nice=conf.resources.nice)
-        if container:                           # FR-D9 — a timed-out
-            _rm_container(container, runtime_env)  # client leaves an
-                                                # orphan otherwise
+        try:
+            res = proc.run(full, cwd=worktree, env=proc_env,
+                           timeout=step.timeout,
+                           nice=conf.resources.nice)
+        finally:
+            # FR-D9 — a timed-out OR crashed client leaves an orphan
+            # container otherwise; rm -f after clean exits is a no-op
+            if container:
+                _rm_container(container, runtime_env)
         tail = (res.stderr or res.stdout).strip()[-_OUTPUT_TAIL:]
         out.results.append(StepResult(
             name=step.name, argv=tuple(argv), exit_code=res.exit_code,

@@ -98,13 +98,15 @@ def run_agent(conf: cfg.Config, worktree: Path,
         os.close(fh)
         export_path = Path(name)
         argv += ["--export", str(export_path)]
-    res = proc.run(argv, cwd=worktree,
-                   env=agent_env(conf.agent, runtime),
-                   input_text=prompt_text if use_stdin else None,
-                   timeout=conf.agent.timeout,
-                   nice=conf.resources.nice)
-    metrics = (_read_metrics(export_path)
-               if export_path is not None else {})
-    if export_path is not None:
-        export_path.unlink(missing_ok=True)
-    return res, metrics
+    try:
+        res = proc.run(argv, cwd=worktree,
+                       env=agent_env(conf.agent, runtime),
+                       input_text=prompt_text if use_stdin else None,
+                       timeout=conf.agent.timeout,
+                       nice=conf.resources.nice)
+        metrics = (_read_metrics(export_path)
+                   if export_path is not None else {})
+        return res, metrics
+    finally:
+        if export_path is not None:
+            export_path.unlink(missing_ok=True)

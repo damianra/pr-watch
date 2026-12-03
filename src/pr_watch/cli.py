@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from . import config as cfg
-from . import pipeline, watcher
+from . import checkout, pipeline, watcher
 from .state import State
 
 
@@ -148,6 +148,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "status":
         return _status(conf)
     state = State(conf.state_dir)
+    removed = checkout.Checkout(conf, env).cleanup_stale()   # FR-S3
+    if removed:
+        print(f"pr-watch: removed {removed} stale worktree(s)",
+              file=sys.stderr)
     if args.command == "once":
         return _poll_report(conf, env, state)
     if args.command == "run":
