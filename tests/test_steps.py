@@ -1,0 +1,178 @@
+"""FR-D2..D8 — step contract, resolution, sandbox argv, execution."""
+
+from __future__ import annotations
+
+import pytest
+
+from pr_watch import config as cfg
+from pr_watch import proc
+from pr_watch import steps
+
+
+@pytest.fixture
+def wt(tmp_path):
+    return tmp_path
+
+
+def _watched(**kw):
+    return cfg.WatchedRepo(name="a/b", **kw)
+
+
+# ---- contract parsing -------------------------------------------------
+
+def test_load_contract_valid(wt):
+    (wt / "pr-watch.yaml").write_text("""
+steps:
+  - {name: t, argv: [pytest, -q], timeout: 60, required: true, net: true}
+  - argv: [make, check]
+""")
+    s, err = steps.load_contract(wt)
+    assert err is None and len(s) == 2
+    assert s[0].required and s[0].net and s[0].timeout == 60
+    assert s[1].name == "step-2" and not s[1].required
+
+
+def test_load_contract_errors(wt):
+    assert steps.load_contract(wt) == ([], None)          # absent
+    (wt / "pr-watch.yaml").write_text("steps: notalist\n")
+    s, err = steps.load_contract(wt)
+    assert s == [] and "list" in err
+    (wt / "pr-watch.yaml").write_text("steps: [{name: x}]\n")
+    s, err = steps.load_contract(wt)
+    assert s == [] and "argv" in err
+
+
+# ---- resolution order + FR-D7 ------------------------------------------
+
+def test_resolve_order(wt):
+    conf = cfg.Config(github_user="x")
+    w = _watched(validate_command=("make", "test"))
+    (wt / "pr-watch.yaml").write_text("steps: [{argv: [t]}]\n")
+    steps_l, src, _ = steps.resolve(conf, w, wt, ["a.py"])
+    assert src == "contract" and steps_l[0].argv == ("t",)
+    (wt / "pr-watch.yaml").unlink()
+    steps_l, src, _ = steps.resolve(conf, w, wt, ["a.py"])
+    assert src == "validate_command"
+    w2 = _watched()
+    steps_l, src, _ = steps.resolve(conf, w2, wt, ["a.py"])
+    assert src == "none" and steps_l == []
+
+
+def test_autodetect_package_managers(wt):
+    (wt / "pnpm-lock.yaml").write_text("lockfileVersion: 9")
+    (wt / "package.json").write_text('{"packageManager": "pnpm@9"}')
+    s = steps.autodetect(wt)
+    assert s[0].argv == ("pnpm", "test") and len(s) == 1  # no npm dup
+
+
+def test_docs_only_skips_fallback(wt):
+    (wt / "package.json").write_text("{}")
+    conf = cfg.Config(github_user="x")
+    s, src, note = steps.resolve(conf, _watched(), wt,
+                                 ["README.md", "docs/x.md"])
+    assert s == [] and "docs-only" in note
+    # but an explicit contract still runs
+    (wt / "pr-watch.yaml").write_text("steps: [{argv: [t]}]\n")
+    s, src, _ = steps.resolve(conf, _watched(), wt, ["README.md"])
+    assert src == "contract" and s
+
+
+# ---- sandbox argv -------------------------------------------------------
+
+def test_bwrap_argv_shape(wt):
+    argv = steps._bwrap_argv(
+        steps.Step("t", ("pytest",), net=False), wt,
+        {"PATH": "/usr/bin"}, ("/cache/pnpm",))
+    joined = " ".join(argv)
+    assert argv[0] == "bwrap" and "--unshare-net" in argv
+    assert "--clearenv" in argv and f"--bind {wt} /tmp/work" in joined
+    assert "--bind /cache/pnpm /cache/pnpm" in joined
+    # scrubbed env only — GH_TOKEN never reaches --setenv
+    senv = cfg.step_env({"GH_TOKEN": "leak", "PATH": "/usr/bin"},
+                        extra={"HOME": "/tmp"})
+    argv2 = " ".join(steps._bwrap_argv(
+        steps.Step("t", ("x",)), wt, senv, ()))
+    assert "leak" not in argv2 and "--setenv GH_TOKEN" not in argv2
+
+
+def test_docker_argv_caps(wt):
+    cont = cfg.ContainerLimits(image="img:1", cpus="1.5",
+                               memory="2g", pids=64)
+    argv = steps._docker_argv(steps.Step("t", ("pytest",), net=True),
+                              wt, {"PATH": "/usr/bin"}, cont)
+    joined = " ".join(argv)
+    assert "--network bridge" in joined and "--cpus 1.5" in joined
+    assert "--memory 2g" in joined and "--pids-limit 64" in joined
+    assert argv[-1] == "pytest" and "img:1" in argv
+
+
+def test_scope_wrap_caps():
+    cont = cfg.ContainerLimits(cpus="2.0", memory="4g")
+    argv = steps._scope_wrap(["pytest"], cont)
+    assert argv[0] == "systemd-run"
+    assert "CPUQuota=200%" in argv and "MemoryMax=4g" in argv
+
+
+# ---- execution ----------------------------------------------------------
+
+def test_run_steps_findings_and_scope(wt, monkeypatch):
+    (wt / "pr-watch.yaml").write_text("""steps:
+  - {name: unit, argv: [pytest, -q], required: true, scope: related}
+""")
+    conf = cfg.Config(github_user="x")
+    captured = {}
+
+    def fake_run(argv, **kw):
+        captured["argv"] = argv
+        return proc.ProcResult(argv=tuple(argv), exit_code=1,
+                               stdout="1 failed", stderr="",
+                               timed_out=False, duration_s=1.0)
+
+    monkeypatch.setattr(steps.proc, "run", fake_run)
+    sig = {"related_tests": [{"source": "a.py",
+                              "tests": ["tests/test_a.py"],
+                              "test_changed": True}]}
+    out = steps.run_steps(conf, _watched(sandbox="none"), wt, {},
+                          ["a.py"], sig)
+    assert captured["argv"][-1] == "tests/test_a.py"   # FR-D7 append
+    assert out.results[0].exit_code == 1
+    blockers = [f for f in out.findings if f["severity"] == "blocker"]
+    assert blockers and "unit" in blockers[0]["name"]   # required fail
+    assert not out.sandboxed
+
+
+def test_run_steps_none_tier_scrubs_env(wt, monkeypatch):
+    """FR-D5 — sandbox: none must NOT inherit GH_TOKEN."""
+    (wt / "pr-watch.yaml").write_text("steps: [{argv: [x]}]\n")
+    conf = cfg.Config(github_user="x")
+    captured = {}
+
+    def fake_run(argv, **kw):
+        captured.update(kw)
+        return proc.ProcResult(argv=tuple(argv), exit_code=0,
+                               stdout="ok", stderr="", timed_out=False,
+                               duration_s=0.1)
+
+    monkeypatch.setattr(steps.proc, "run", fake_run)
+    out = steps.run_steps(conf, _watched(sandbox="none"), wt,
+                          {"GH_TOKEN": "secret", "PATH": "/usr/bin"},
+                          ["a.py"], {})
+    assert "GH_TOKEN" not in captured["env"]
+    assert captured["env"]["PATH"] == "/usr/bin"
+
+
+def test_summarize_diff_collapses_lockfile():
+    diff = (
+        "diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml\n"
+        "+ 'left-pad': specifier: ^1.0.0\n"
+        "+ 'other': specifier: ^2\n"
+        "- 'old': specifier: ^0\n"
+        "diff --git a/app.py b/app.py\n"
+        "+x = 1\n")
+    out, notes = steps.signals.summarize_diff(diff, 10_000)
+    assert "<<GENERATED FILE COLLAPSED" in out
+    assert "left-pad" in out and "'other'" not in out.split("app.py")[0] \
+        or "deps added" in out
+    assert "+x = 1" in out
+    out2, notes2 = steps.signals.summarize_diff(diff, 40)
+    assert "TRUNCATED" in out2 and notes2

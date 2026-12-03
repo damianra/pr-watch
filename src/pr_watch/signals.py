@@ -217,6 +217,68 @@ def _dep_name(basename: str, line: str) -> str | None:
     return None
 
 
+# ---------------------------------------------------------------------------
+# FR-D8 — generated-file diff collapsing for the prompt budget
+# ---------------------------------------------------------------------------
+
+_GENERATED_FILE_RE = re.compile(
+    r"(^|/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|"
+    r"poetry\.lock|uv\.lock|Cargo\.lock|composer\.lock|go\.sum)$|"
+    r"\.min\.[a-z]+$|(^|/)(dist|vendor|generated)/|"
+    r"\.(snap|pb\.go|gen\.[a-z]+)$",
+    re.IGNORECASE,
+)
+_TRUNCATED = "… <<TRUNCATED — exceeds prompt budget>>"
+
+
+def _is_generated(path: str) -> bool:
+    return bool(_GENERATED_FILE_RE.search(path))
+
+
+def summarize_diff(diff_text: str,
+                   max_bytes: int) -> tuple[str, list[str]]:
+    """FR-D8 — collapse generated-file hunks to one-line summaries
+    (dependency delta preserved via ``_dep_name``), then tail-truncate
+    the whole diff at ``max_bytes``. Returns (prompt_diff, notes)."""
+    hunks: list[list[str]] = [[]]
+    for line in diff_text.splitlines():
+        if line.startswith("diff --git"):
+            hunks.append([line])
+        else:
+            hunks[-1].append(line)
+
+    notes: list[str] = []
+    out: list[str] = []
+    for hunk in hunks:
+        if not hunk:
+            continue
+        header = hunk[0]
+        parts = header.split(" b/")
+        path = parts[-1] if len(parts) == 2 else header
+        if header.startswith("diff --git") and _is_generated(path):
+            plus = sum(1 for l in hunk if l.startswith("+"))
+            minus = sum(1 for l in hunk if l.startswith("-"))
+            deps = sorted({
+                n for l in hunk if l.startswith("+")
+                for n in [_dep_name(path.rsplit("/", 1)[-1],
+                                    l[1:]) or ""] if n})
+            summary = (f"{header}\n<<GENERATED FILE COLLAPSED "
+                       f"(+{plus}/-{minus})>>")
+            if deps:
+                summary += f"\n<<deps added: {', '.join(deps[:20])}>>"
+            out.append(summary)
+            notes.append(f"{path} collapsed (+{plus}/-{minus})")
+        else:
+            out.append("\n".join(hunk))
+
+    prompt_diff = "\n".join(out)
+    if len(prompt_diff.encode()) > max_bytes:
+        prompt_diff = (prompt_diff.encode()[:max_bytes]
+                       .decode(errors="ignore") + "\n" + _TRUNCATED)
+        notes.append("diff tail-truncated to prompt budget")
+    return prompt_diff, notes
+
+
 def analyze_diff(diff_text: str, pr_body: str = "",
                  repo_path: str = "") -> dict[str, Any]:
     """Scan a unified diff and return the FR-D1 signal set."""

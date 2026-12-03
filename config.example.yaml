@@ -33,6 +33,7 @@ resources:                     # FR-R — stay a good neighbor while you deploy
   cache_dirs: []               # FR-D3 — rw package-manager caches, e.g.
                              #   ~/.local/share/pnpm/store, ~/.npm, ~/.cache/pip
   container:                   # FR-R4 — only with sandbox: docker
+    image: pr-watch-sandbox:latest   # built from reference/Dockerfile.sandbox
     cpus: "2.0"
     memory: 4g
     pids: 256
