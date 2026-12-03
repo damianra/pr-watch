@@ -88,7 +88,8 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
     except Exception as exc:                             # FR-P3 boundary
         verdict, detail = "error", str(exc)
 
-    result = {"verdict": verdict, "detail": detail}
+    result = {"verdict": verdict, "detail": detail,
+              "checks": checks[:30]}
     state.finish(rec, verdict if verdict in TERMINAL else "error",
                  result)
     pub = publish.publish(conf, watched, env, cand.pr, verdict, checks,

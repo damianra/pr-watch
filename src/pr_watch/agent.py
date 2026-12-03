@@ -33,8 +33,14 @@ def agent_argv(agent: cfg.AgentConfig,
                prompt_file: str) -> tuple[list[str], bool]:
     """Resolve the invocation argv. Returns (argv, use_stdin)."""
     if agent.prompt_via == "stdin":
-        template = (agent.argv or DEVIN_PRESET)
-        argv = [a for a in template if a not in ("{prompt_file}",)]
+        template = list(agent.argv or DEVIN_PRESET)
+        argv: list[str] = []
+        for i, a in enumerate(template):
+            if a == "{prompt_file}":
+                if argv and argv[-1].startswith("--"):
+                    argv.pop()          # drop the dangling flag too
+                continue
+            argv.append(a)
         return ([a.format(model=agent.model) for a in argv], True)
     if agent.preset == "custom":
         if not agent.argv:

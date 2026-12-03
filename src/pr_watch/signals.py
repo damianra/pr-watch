@@ -256,8 +256,10 @@ def summarize_diff(diff_text: str,
         parts = header.split(" b/")
         path = parts[-1] if len(parts) == 2 else header
         if header.startswith("diff --git") and _is_generated(path):
-            plus = sum(1 for l in hunk if l.startswith("+"))
-            minus = sum(1 for l in hunk if l.startswith("-"))
+            plus = sum(1 for l in hunk
+                       if l.startswith("+") and not l.startswith("+++"))
+            minus = sum(1 for l in hunk
+                        if l.startswith("-") and not l.startswith("---"))
             deps = sorted({
                 n for l in hunk if l.startswith("+")
                 for n in [_dep_name(path.rsplit("/", 1)[-1],

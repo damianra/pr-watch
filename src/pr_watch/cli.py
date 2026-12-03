@@ -105,7 +105,11 @@ def _run_loop(conf: cfg.Config, env: dict[str, str],
 def _dry_run(conf: cfg.Config, env: dict[str, str],
              state: State, spec: str) -> int:
     """FR-S4 — validate one PR without publishing anything."""
-    slug, _, num = spec.partition("#")
+    slug, sep, num = spec.partition("#")
+    if not sep or not slug or not num.isdigit():
+        print(f"pr-watch: expected owner/repo#number, got '{spec}'",
+              file=sys.stderr)
+        return 2
     meta = watcher.pr_meta(slug, int(num), env,
                            nice=conf.resources.nice)
     cand = watcher.Candidate(
