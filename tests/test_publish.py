@@ -14,13 +14,34 @@ def _comment(cid: int, body: str) -> dict:
 
 def test_build_comment_shape():
     body = publish.build_verdict_comment(
-        True, [{"name": "unit", "severity": "info",
-                "detail": "46 passed"}],
-        "pass", "", "abcdef123")
+        "approve",
+        [{"name": "unit", "severity": "info", "detail": "46 passed"}],
+        "abcdef123",
+        summary="Validated head `abcdef1` of a/b#1: signal scan, "
+                "1 automated step(s) (sandboxed: bwrap), and a "
+                "delegated `devin` review.")
     assert body.startswith("## Functional validation")
-    assert "**Verdict:** ✅ Approved" in body
-    assert "unit" in body
+    assert "Approved" in body and "no blocking" in body
+    assert "unit" in body and "Validated head" in body
     assert body.rstrip().endswith("<!-- pr-review head:abcdef1 -->")
+
+
+def test_build_comment_groups_findings():
+    checks = [
+        {"name": "unit", "severity": "info", "detail": "passed"},
+        {"kind": "finding", "severity": "warning", "name": "b.py",
+         "detail": "warn detail"},
+        {"kind": "finding", "severity": "blocker", "name": "a.py",
+         "detail": "blocker detail"},
+    ]
+    body = publish.build_verdict_comment(
+        "changes_required", checks, "abcdef123")
+    assert "### Automated checks" in body
+    assert "### Review findings" in body
+    # blockers sort first; severity label + location shown
+    assert body.index("blocker") < body.index("warn")
+    assert "**blocker** `a.py`" in body
+    assert "must be\n" in body or "before merge" in body
 
 
 def test_find_verdict_comment_latest():

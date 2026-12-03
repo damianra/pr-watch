@@ -28,33 +28,62 @@ _CHECK_ICONS = {"blocker": "❌", "warning": "⚠️", "info": "✅"}
 # Pure comment building (ported from reference/mcp-tools/tools.py)
 # ---------------------------------------------------------------------------
 
+_VERDICT_PROSE = {
+    "approve": "✅ Approved — the validation found no blocking issues.",
+    "changes_required": "❌ Changes required — issues must be "
+                        "addressed before merge.",
+    "error": "⚠️ Error — validation could not complete; review "
+             "manually.",
+}
+_SEVERITY_ORDER = {"blocker": 0, "warning": 1, "info": 2}
+
+
 def build_verdict_comment(
-    approve: bool,
+    verdict: str,
     checks: list[dict[str, Any]],
-    result: str,
-    note: str,
     head_sha: str,
+    summary: str = "",
+    result: str = "",
+    note: str = "",
     validated_line: str = "",
-    metrics_line: str = "",
 ) -> str:
-    """FR-P1 — the contractual verdict comment body."""
-    icon = "✅" if approve else "❌"
-    verdict = "Approved" if approve else "Changes required"
+    """FR-P1 — the contractual verdict comment, written for humans
+    and machines: the verdict states its consequence, a summary says
+    what was validated, and entries are grouped into automated checks
+    vs. agent findings with severity + location + a full-sentence
+    explanation."""
     lines = ["## Functional validation", "",
-             f"**Verdict:** {icon} {verdict}", ""]
-    for c in checks:
-        mark = _CHECK_ICONS.get(c.get("severity")) or (
-            "✅" if c.get("passed") else "❌")
-        lines.append(f"- {mark} **{c.get('name', 'check')}** — "
-                     f"{c.get('detail', '')}")
+             f"**Verdict:** {_VERDICT_PROSE.get(verdict, verdict)}", ""]
+    if summary:
+        lines += [summary, ""]
+
+    automated = [c for c in checks if c.get("kind") != "finding"]
+    findings = sorted(
+        (c for c in checks if c.get("kind") == "finding"),
+        key=lambda c: _SEVERITY_ORDER.get(c.get("severity"), 3))
+    if automated:
+        lines.append("### Automated checks")
+        for c in automated:
+            mark = _CHECK_ICONS.get(c.get("severity")) or (
+                "✅" if c.get("passed") else "❌")
+            lines.append(f"- {mark} **{c.get('name', 'check')}** — "
+                         f"{c.get('detail', '')}")
+        lines.append("")
+    if findings:
+        lines.append("### Review findings")
+        for f in findings:
+            sev = f.get("severity", "info")
+            mark = _CHECK_ICONS.get(sev, "✅")
+            loc = f.get("name", "")
+            lines.append(f"- {mark} **{sev}** `{loc}` — "
+                         f"{f.get('detail', '')}")
+        lines.append("")
     if result:
-        lines += ["", f"**Result:** {result}"]
+        lines.append(f"**Result:** {result}")
     if note:
         lines.append(f"**Note:** {note}")
     if validated_line:
         lines += ["", f"**Validated in sandbox:** {validated_line}"]
-    if metrics_line:
-        lines += ["", f"**Metrics:** {metrics_line}"]
     lines += ["", f"{MARKER_PREFIX}{head_sha[:7]} -->"]
     return "\n".join(lines)
 
@@ -86,7 +115,8 @@ def _list_comments(env: dict[str, str], repo: str,
 
 def publish(conf: Any, watched: Any, env: dict[str, str],
             pr: int, verdict: str, checks: list[dict[str, Any]],
-            head_sha: str, result: str = "", note: str = "",
+            head_sha: str, summary: str = "", result: str = "",
+            note: str = "",
             validated_line: str = "", dry_run: bool = False) -> dict:
     """Post/edit the verdict comment; approve when eligible.
 
@@ -98,7 +128,8 @@ def publish(conf: Any, watched: Any, env: dict[str, str],
         result = "error — validation could not complete; manual review needed"
         note = note or "see daemon logs"
     body = build_verdict_comment(
-        approve, checks, result, note, head_sha,
+        verdict, checks, head_sha, summary=summary,
+        result=result, note=note,
         validated_line=validated_line)
 
     out = {"action": "dry-run", "url": None, "approved": False}

@@ -172,8 +172,15 @@ get approved* — as a single process runnable on a personal machine.
 
 - **FR-P1.** Every completed run posts an `## Functional validation`
   comment via `gh pr comment`, formatted per the verdict-comment
-  contract (verdict line, one bullet per check, Result/Note,
-  `<!-- pr-review head:<sha7> -->` marker).
+  contract (verdict line, per-check entries, Result/Note,
+  `<!-- pr-review head:<sha7> -->` marker). The comment is written for
+  humans AND machines: the verdict line states its consequence in
+  prose (e.g. "issues must be addressed before merge"), a summary
+  sentence states what was validated (head SHA, steps run, sandbox,
+  reviewer), automated checks and agent findings are grouped under
+  their own headings, and each finding carries a full-sentence
+  explanation — what is wrong, why it matters, and what to change —
+  plus its severity label and location.
 - **FR-P2.** When the verdict is clean AND the repo has
   `auto_approve: true`, pr-watch posts `gh pr review --approve`.
   Approval never happens on `error`, on skipped sandbox, or when the

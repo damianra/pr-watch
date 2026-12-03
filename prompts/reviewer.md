@@ -76,8 +76,12 @@ Return a JSON array of findings and a verdict line:
 
 ```json
 [{"severity": "blocker|warning|info", "file": "path", "line": 42,
-  "detail": "what and why"}]
+  "detail": "one full sentence: what is wrong, why it matters, and what to change"}]
 ```
+
+Each `detail` is published verbatim in the verdict comment — write it
+as a complete explanation a reviewer (human or agent) can act on, not
+a terse fragment. Include the concrete location and the reasoning.
 
 Then a final line, exactly:
 

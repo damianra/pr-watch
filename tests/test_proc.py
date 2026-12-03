@@ -42,10 +42,11 @@ def test_empty_argv_raises():
 
 
 def test_nice_best_effort():
-    # nice is relative to the parent — assert the delta, not an
-    # absolute value (the suite itself may run under a niced process).
+    # nice is relative to the parent and clamps at 19 — assert the
+    # effective result (the suite itself runs niced inside bwrap).
     base = proc.run(["sh", "-c", "nice"],
                     env={"PATH": "/usr/bin:/bin"})
     niced = proc.run(["sh", "-c", "nice"],
                      env={"PATH": "/usr/bin:/bin"}, nice=10)
-    assert int(niced.stdout.strip()) - int(base.stdout.strip()) == 10
+    assert int(niced.stdout.strip()) == min(19,
+                                            int(base.stdout.strip()) + 10)

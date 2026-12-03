@@ -21,7 +21,6 @@ END_UNTRUSTED = "<<END UNTRUSTED PR DATA>>"
 
 VERDICT_RE = re.compile(r"^VERDICT:\s*(approve|changes_required)\s*$",
                         re.IGNORECASE | re.MULTILINE)
-_FINDINGS_RE = re.compile(r"\[.*\]", re.DOTALL)
 
 
 def build_prompt(role: str, agents_md: str,
@@ -90,14 +89,21 @@ def parse_verdict(output: str) -> tuple[str, list[dict[str, Any]]]:
     verdict = verdicts[-1].lower()
 
     findings: list[dict[str, Any]] = []
-    for block in _FINDINGS_RE.findall(output):
+    decoder = json.JSONDecoder()
+    pos = 0
+    while True:                                  # scan each '[' candidate
+        pos = output.find("[", pos)
+        if pos < 0:
+            break
         try:
-            data = json.loads(block)
+            data, _end = decoder.raw_decode(output[pos:])
         except json.JSONDecodeError:
+            pos += 1
             continue
         if (isinstance(data, list) and (not data or
                 isinstance(data[0], dict) and "severity" in data[0])):
             findings = [f for f in data if isinstance(f, dict)]
+        pos += 1
     return verdict, findings
 
 

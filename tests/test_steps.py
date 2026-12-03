@@ -80,13 +80,15 @@ def test_docs_only_skips_fallback(wt):
 # ---- sandbox argv -------------------------------------------------------
 
 def test_bwrap_argv_shape(wt):
+    cache = wt / "cache"; cache.mkdir()
     argv = steps._bwrap_argv(
         steps.Step("t", ("pytest",), net=False), wt,
-        {"PATH": "/usr/bin"}, ("/cache/pnpm",))
+        {"PATH": "/usr/bin"}, (str(cache), "/nonexistent/dir"))
     joined = " ".join(argv)
     assert argv[0] == "bwrap" and "--unshare-net" in argv
     assert "--clearenv" in argv and f"--bind {wt} /tmp/work" in joined
-    assert "--bind /cache/pnpm /cache/pnpm" in joined
+    assert f"--bind {cache} {cache}" in joined
+    assert "/nonexistent/dir" not in joined          # skipped, not fatal
     # scrubbed env only — GH_TOKEN never reaches --setenv
     senv = cfg.step_env({"GH_TOKEN": "leak", "PATH": "/usr/bin"},
                         extra={"HOME": "/tmp"})
@@ -171,8 +173,7 @@ def test_summarize_diff_collapses_lockfile():
         "+x = 1\n")
     out, notes = steps.signals.summarize_diff(diff, 10_000)
     assert "<<GENERATED FILE COLLAPSED" in out
-    assert "left-pad" in out and "'other'" not in out.split("app.py")[0] \
-        or "deps added" in out
+    assert "deps added" in out and "left-pad" in out
     assert "+x = 1" in out
     out2, notes2 = steps.signals.summarize_diff(diff, 40)
     assert "TRUNCATED" in out2 and notes2

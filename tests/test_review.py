@@ -33,11 +33,16 @@ def test_custom_preset_template():
     assert not stdin
 
 
-def test_stdin_drops_placeholder():
+def test_stdin_drops_placeholder_and_flag():
     a = cfg.AgentConfig(preset="custom", prompt_via="stdin",
                         argv=("my-llm", "{prompt_file}", "--json"))
     argv, stdin = agent.agent_argv(a, "/p.md")
     assert argv == ["my-llm", "--json"] and stdin
+    # devin preset + stdin must not leave --prompt-file dangling
+    a = cfg.AgentConfig(prompt_via="stdin")
+    argv, stdin = agent.agent_argv(a, "/p.md")
+    assert stdin and "--prompt-file" not in argv
+    assert "{prompt_file}" not in " ".join(argv)
 
 
 def test_custom_requires_argv_and_placeholder():

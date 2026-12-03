@@ -204,7 +204,8 @@ def _bwrap_argv(step: Step, worktree: Path,
     if not step.net:
         argv += ["--unshare-net"]
     for d in cache_dirs:
-        argv += ["--dir", d, "--bind", d, d]
+        if Path(d).is_dir():                     # absent cache dir is
+            argv += ["--bind", d, d]             # skipped, not fatal
     for k, v in senv.items():
         argv += ["--setenv", k, v]
     return argv + ["--", *step.argv]
@@ -293,9 +294,10 @@ def run_steps(conf: cfg.Config, watched: cfg.WatchedRepo,
         if conf.resources.systemd_scope and watched.sandbox != "docker":
             full = _scope_wrap(full, conf.resources.container)
 
-        # FR-D5: none-tier argv runs directly → scrubbed env; docker and
-        # bwrap host binaries get runtime env (container inner env is
-        # already scrubbed via -e/--setenv).
+        # FR-D5: none-tier argv runs directly → scrubbed env; docker gets
+        # the runtime env for the host CLI (container inner env is
+        # scrubbed via -e); bwrap gets the scrubbed env too — only the
+        # --setenv vars exist inside anyway.
         proc_env = (runtime_env if watched.sandbox == "docker" else senv)
         res = proc.run(full, cwd=worktree, env=proc_env,
                        timeout=step.timeout, nice=conf.resources.nice)
