@@ -175,16 +175,17 @@ def resolve(conf: cfg.Config, watched: cfg.WatchedRepo,
         return steps, "contract", ""
     note = (f"{CONTRACT_NAME} malformed ({err}); falling back."
             if err else "")
+    # FR-D7 — docs-only diffs skip ALL fallbacks (validate_command and
+    # autodetect); only an explicit contract runs
+    if (diff_files and
+            all(signals.is_doc_path(f) for f in diff_files)):
+        return [], "none", note + " docs-only diff — fallback steps " \
+            "skipped (FR-D7)."
     if watched.validate_command:
         return ([Step("validate-command", watched.validate_command)],
                 "validate_command", note)
     steps = autodetect(worktree)
-    source = "autodetect" if steps else "none"
-    if steps and diff_files and all(
-            signals.is_doc_path(f) for f in diff_files):
-        return [], source, note + " docs-only diff — autodetected " \
-            "steps skipped (FR-D7)."
-    return steps, source, note
+    return steps, ("autodetect" if steps else "none"), note
 
 
 # ---------------------------------------------------------------------------

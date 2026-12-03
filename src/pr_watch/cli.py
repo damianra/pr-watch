@@ -110,8 +110,12 @@ def _dry_run(conf: cfg.Config, env: dict[str, str],
         print(f"pr-watch: expected owner/repo#number, got '{spec}'",
               file=sys.stderr)
         return 2
-    meta = watcher.pr_meta(slug, int(num), env,
-                           nice=conf.resources.nice)
+    try:
+        meta = watcher.pr_meta(slug, int(num), env,
+                               nice=conf.resources.nice)
+    except watcher.GhError as exc:
+        print(f"pr-watch: {exc}", file=sys.stderr)
+        return 1
     cand = watcher.Candidate(
         repo=slug, pr=int(num), title=meta["title"],
         head_sha=meta["head_sha"], base_ref=meta["base_ref"],

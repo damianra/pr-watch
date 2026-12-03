@@ -83,20 +83,23 @@ def parse_verdict(output: str) -> tuple[str, list[dict[str, Any]]]:
     VERDICT line wins (sentinel data may forge earlier ones); a missing
     or malformed verdict is ``error``.
     """
-    verdicts = VERDICT_RE.findall(output)
+    verdicts = list(VERDICT_RE.finditer(output))
     if not verdicts:
         return "error", []
-    verdict = verdicts[-1].lower()
+    verdict = verdicts[-1].group(1).lower()
+    # findings live before the final VERDICT line — an echoed array
+    # after it can't hijack the published list
+    scan = output[:verdicts[-1].start()]
 
     findings: list[dict[str, Any]] = []
     decoder = json.JSONDecoder()
     pos = 0
     while True:                                  # scan each '[' candidate
-        pos = output.find("[", pos)
+        pos = scan.find("[", pos)
         if pos < 0:
             break
         try:
-            data, _end = decoder.raw_decode(output[pos:])
+            data, _end = decoder.raw_decode(scan[pos:])
         except json.JSONDecodeError:
             pos += 1
             continue
