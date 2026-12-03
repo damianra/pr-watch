@@ -27,7 +27,8 @@ def build_prompt(role: str, agents_md: str,
                  pr: dict[str, Any], prompt_diff: str,
                  diff_notes: list[str], sig: dict[str, Any],
                  outcome: steps.StepsOutcome,
-                 max_bytes: int) -> str:
+                 max_bytes: int,
+                 context: list[dict[str, Any]] | None = None) -> str:
     """FR-L2/L3 — assemble the self-contained prompt file."""
     parts = [role.rstrip(), ""]
     if agents_md:
@@ -48,6 +49,7 @@ def build_prompt(role: str, agents_md: str,
         "step_results": steps_block,
         "signals": sig,
         "mechanical_findings": outcome.findings,
+        "linked_context": context or [],
         "diff_notes": diff_notes,
     }
     body = json.dumps(evidence, indent=2, ensure_ascii=False)

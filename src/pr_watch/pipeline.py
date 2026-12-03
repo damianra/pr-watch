@@ -13,7 +13,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import agent, checkout, config as cfg, proc, publish, review
+from . import agent, checkout, config as cfg, context, proc
+from . import publish, review
 from . import signals, steps, telemetry, watcher
 from .state import State, TERMINAL
 
@@ -130,6 +131,12 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                     diff_text, conf.resources.max_prompt_bytes)
                 outcome = steps.run_steps(conf, watched, wt, env,
                                           diff_files, sig)
+                if sig.get("no_declared_scope"):       # FR-D1
+                    outcome.findings.append({
+                        "severity": "info", "name": "scope",
+                        "detail": "PR declares no scope — intent is"
+                                  " unverifiable; the review covers"
+                                  " correctness only"})
 
                 llm_findings: list[dict[str, Any]] = []
                 llm_ran = False
@@ -205,7 +212,9 @@ def _review(conf: cfg.Config, co: checkout.Checkout, wt: Path,
         {"number": cand.pr, "title": cand.title, "body": cand.body,
          "head_sha": cand.head_sha, "user": {"login": cand.author}},
         prompt_diff, notes, sig, outcome,
-        conf.resources.max_prompt_bytes)
+        conf.resources.max_prompt_bytes,
+        context=context.collect(cand.body, cand.repo, env,
+                                conf.resources.nice))
 
     with tempfile.NamedTemporaryFile(
             "w", suffix=".md", prefix="pr-watch-", delete=False,
