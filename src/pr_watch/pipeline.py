@@ -135,7 +135,7 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                     detail = "required step failed — agent skipped"
                 else:
                     verdict, llm_findings, detail, agent_res, metrics = (
-                        _review(conf, watched, co, cand,
+                        _review(conf, co, wt, env, cand,
                                 prompt_diff, notes, sig, outcome))
                     llm_ran = True
                 checks = _checks(outcome, llm_findings)
