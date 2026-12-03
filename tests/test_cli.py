@@ -29,7 +29,7 @@ def test_status_missing_config(tmp_path, capsys):
 def test_unimplemented_command(tmp_path, capsys):
     conf = tmp_path / "config.yaml"
     conf.write_text("github_user: octocat\n")
-    assert cli.main(["--config", str(conf), "once"]) == 2
+    assert cli.main(["--config", str(conf), "dry-run", "a/b#1"]) == 2
     assert "not implemented" in capsys.readouterr().err
 
 

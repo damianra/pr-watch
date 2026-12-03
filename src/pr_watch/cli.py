@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 from . import config as cfg
+from . import watcher
 from .state import State
 
 
@@ -45,6 +47,46 @@ def _status(conf: cfg.Config) -> int:
     return 0
 
 
+def _poll_report(conf: cfg.Config, env: dict[str, str],
+                 state: State) -> int:
+    """One FR-W poll pass. Validation of candidates lands with FR-C/D."""
+    candidates, err = watcher.poll(conf, env, state)
+    if err:
+        print(f"poll error: {err}", file=sys.stderr)
+        return 1
+    if not candidates:
+        print("no PRs pending validation")
+        return 0
+    print(f"{len(candidates)} PR(s) pending validation:")
+    for c in candidates:
+        print(f"  * {c.repo}#{c.pr}  {c.head_sha[:7]}  {c.title}")
+    return 0
+
+
+def _run_loop(conf: cfg.Config, env: dict[str, str],
+              state: State) -> int:
+    """FR-S3 daemon loop with FR-W5 adaptive backoff."""
+    idle = 0
+    print("pr-watch run — polling "
+          f"every {conf.poll_interval}s; Ctrl-C to stop")
+    try:
+        while True:
+            candidates, err = watcher.poll(conf, env, state)
+            if err:
+                print(f"poll error: {err}", file=sys.stderr)
+            elif candidates:
+                idle = -1
+                print(f"{len(candidates)} PR(s) pending:")
+                for c in candidates:
+                    print(f"  * {c.repo}#{c.pr}  {c.head_sha[:7]}"
+                          f"  {c.title}")
+            idle += 1
+            time.sleep(watcher.next_interval(conf, idle))
+    except KeyboardInterrupt:
+        print("\nstopped")
+        return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="pr-watch", description=__doc__.splitlines()[0])
@@ -66,8 +108,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pr-watch: {exc}", file=sys.stderr)
         return 2
 
+    env = cfg.runtime_env(conf.env_file)
     if args.command == "status":
         return _status(conf)
+    state = State(conf.state_dir)
+    if args.command == "once":
+        return _poll_report(conf, env, state)
+    if args.command == "run":
+        return _run_loop(conf, env, state)
     print(f"pr-watch: '{args.command}' is not implemented yet",
           file=sys.stderr)
     return 2
