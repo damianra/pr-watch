@@ -205,7 +205,8 @@ def _review(conf: cfg.Config, co: checkout.Checkout, wt: Path,
             env: dict[str, str], cand: watcher.Candidate,
             prompt_diff: str, notes: list[str],
             sig: dict[str, Any],
-            outcome: steps.StepsOutcome
+            outcome: steps.StepsOutcome,
+            time_left: float | None = None
             ) -> tuple[str, list, str, proc.ProcResult | None, dict]:
     """FR-L — build the prompt, invoke the agent once, parse.
 
