@@ -72,16 +72,33 @@ Report findings only — never modify code.
 
 ## Output contract
 
-Return a JSON array of findings and a verdict line:
+Return a JSON array of findings and a verdict line. The fields are
+published into a verdict comment read by a human with NO context
+about this repo — write for that reader while keeping precision.
+
+blocker/warning entries:
 
 ```json
-[{"severity": "blocker|warning|info", "file": "path", "line": 42,
-  "detail": "one full sentence: what is wrong, why it matters, and what to change"}]
+{"severity": "blocker|warning",
+ "file": "src/path.py",
+ "title": "short human-readable title (no unexplained jargon)",
+ "impact": "1-2 sentences in plain language: why this matters",
+ "problem": "minimal code snippet, ≤10 lines, with '# ← problem here' "
+            "marking the exact line (omit if no code location)",
+ "fix": "minimal corrected code snippet — concrete, not 'add a check'"}
 ```
 
-Each `detail` is published verbatim in the verdict comment — write it
-as a complete explanation a reviewer (human or agent) can act on, not
-a terse fragment. Include the concrete location and the reasoning.
+info entries (rendered as a compact table row):
+
+```json
+{"severity": "info", "file": "src/path.py",
+ "problem": "one-line problem description",
+ "action": "one-line fix"}
+```
+
+Rules: explain WHY something matters in one sentence; keep snippets to
+the lines needed to understand the issue; prefer concrete fixes over
+vague suggestions.
 
 Then a final line, exactly:
 

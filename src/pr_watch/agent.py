@@ -10,8 +10,11 @@ plus the names listed in ``agent.env_passthrough``.
 
 from __future__ import annotations
 
+import json
 import os
+import tempfile
 from pathlib import Path
+from typing import Any
 
 from . import config as cfg
 from . import proc
@@ -70,13 +73,38 @@ def agent_env(agent: cfg.AgentConfig,
     return env
 
 
+def _read_metrics(export_path: Path) -> dict[str, Any]:
+    """FR-L8 — parse the devin --export session file's final_metrics."""
+    try:
+        data = json.loads(export_path.read_text())
+        return dict(data.get("final_metrics") or {})
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return {}
+
+
 def run_agent(conf: cfg.Config, worktree: Path,
               prompt_path: Path, prompt_text: str,
-              runtime: dict[str, str]) -> proc.ProcResult:
-    """FR-L1 — invoke the agent CLI once, worktree as cwd."""
+              runtime: dict[str, str]
+              ) -> tuple[proc.ProcResult, dict[str, Any]]:
+    """FR-L1 — invoke the agent CLI once, worktree as cwd.
+
+    Returns (result, metrics). For the devin preset an ``--export``
+    session file is requested and its ``final_metrics`` (token usage,
+    steps) is parsed; custom presets return empty metrics."""
     argv, use_stdin = agent_argv(conf.agent, str(prompt_path))
-    return proc.run(argv, cwd=worktree,
-                    env=agent_env(conf.agent, runtime),
-                    input_text=prompt_text if use_stdin else None,
-                    timeout=conf.agent.timeout,
-                    nice=conf.resources.nice)
+    export_path: Path | None = None
+    if conf.agent.preset == "devin":
+        fh, name = tempfile.mkstemp(suffix=".json", prefix="pr-watch-")
+        os.close(fh)
+        export_path = Path(name)
+        argv += ["--export", str(export_path)]
+    res = proc.run(argv, cwd=worktree,
+                   env=agent_env(conf.agent, runtime),
+                   input_text=prompt_text if use_stdin else None,
+                   timeout=conf.agent.timeout,
+                   nice=conf.resources.nice)
+    metrics = (_read_metrics(export_path)
+               if export_path is not None else {})
+    if export_path is not None:
+        export_path.unlink(missing_ok=True)
+    return res, metrics

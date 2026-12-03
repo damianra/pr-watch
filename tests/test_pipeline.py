@@ -37,7 +37,8 @@ def _stub_happy(monkeypatch, findings=None, verdict="approve"):
     monkeypatch.setattr(pipeline.review, "should_skip_llm",
                         lambda *a: False)
     monkeypatch.setattr(pipeline, "_review",
-                        lambda *a, **k: (verdict, findings or [], ""))
+                        lambda *a, **k: (verdict, findings or [], "",
+                                        None, {}))
     pubs = []
     monkeypatch.setattr(pipeline.publish, "publish",
                         lambda *a, **k: pubs.append((a, k)) or {"action": "x"})
@@ -107,7 +108,8 @@ def test_validate_fr_l7_skip(conf, cand, tmp_path, monkeypatch):
                         lambda *a: True)
     called = []
     monkeypatch.setattr(pipeline, "_review",
-                        lambda *a, **k: called.append(1) or ("x", [], ""))
+                        lambda *a, **k: called.append(1)
+                        or ("x", [], "", None, {}))
     monkeypatch.setattr(pipeline.publish, "publish",
                         lambda *a, **k: {"action": "x"})
     result = pipeline.validate(conf, {}, State(tmp_path / "st"), cand)

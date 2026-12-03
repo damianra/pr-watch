@@ -43,8 +43,36 @@ def _checks(outcome: steps.StepsOutcome,
             "kind": "finding",
             "severity": str(f.get("severity", "info")),
             "name": str(f.get("file") or "review"),
+            "title": str(f.get("title", "")),
+            "impact": str(f.get("impact", "")),
+            "problem": str(f.get("problem", "")),
+            "fix": str(f.get("fix", "")),
+            "action": str(f.get("action", "")),
             "detail": str(f.get("detail", ""))})
     return checks
+
+
+def _metrics_line(outcome: steps.StepsOutcome,
+                  agent_res: proc.ProcResult | None,
+                  metrics: dict[str, Any]) -> str:
+    """FR-L8 — one compact metrics line for the comment."""
+    parts = []
+    if outcome.results:
+        total = sum(r.duration_s for r in outcome.results)
+        parts.append(f"{len(outcome.results)} step(s) in {total:.1f}s")
+    if agent_res is not None:
+        parts.append(f"agent {agent_res.duration_s:.0f}s")
+    if metrics:
+        pt = metrics.get("total_prompt_tokens")
+        ct = metrics.get("total_completion_tokens")
+        cached = metrics.get("total_cached_tokens")
+        if pt is not None:
+            tok = f"{pt/1000:.1f}k prompt / {ct/1000:.1f}k completion"
+            if cached:
+                tok += f" ({cached/1000:.1f}k cached)"
+            tok += f" tokens, {metrics.get('total_steps', '?')} steps"
+            parts.append(tok)
+    return " · ".join(parts)
 
 
 def validate(conf: cfg.Config, env: dict[str, str], state: State,
@@ -61,6 +89,8 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
     detail = ""
     checks: list[dict[str, Any]] = []
     outcome = steps.StepsOutcome()
+    agent_res = None
+    metrics: dict[str, Any] = {}
     try:
         with state.repo_lock(cand.repo):
             co = checkout.Checkout(conf, env)
@@ -82,9 +112,9 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                     verdict = "changes_required"          # FR-L7
                     detail = "required step failed — agent skipped"
                 else:
-                    verdict, llm_findings, detail = _review(
-                        conf, watched, wt, env, cand, prompt_diff,
-                        notes, sig, outcome)
+                    verdict, llm_findings, detail, agent_res, metrics = (
+                        _review(conf, watched, wt, env, cand,
+                                prompt_diff, notes, sig, outcome))
                 checks = _checks(outcome, llm_findings)
     except Exception as exc:                             # FR-P3 boundary
         verdict, detail = "error", str(exc)
@@ -110,6 +140,8 @@ def validate(conf: cfg.Config, env: dict[str, str], state: State,
                           validated_line=(watched.sandbox
                                           if outcome.sandboxed
                                           else ""),
+                          metrics=_metrics_line(outcome, agent_res,
+                                                metrics),
                           dry_run=dry_run)
     result["publish"] = pub
     return result
@@ -119,8 +151,11 @@ def _review(conf: cfg.Config, watched: cfg.WatchedRepo, wt: Path,
             env: dict[str, str], cand: watcher.Candidate,
             prompt_diff: str, notes: list[str],
             sig: dict[str, Any],
-            outcome: steps.StepsOutcome) -> tuple[str, list, str]:
-    """FR-L — build the prompt, invoke the agent once, parse."""
+            outcome: steps.StepsOutcome
+            ) -> tuple[str, list, str, proc.ProcResult | None, dict]:
+    """FR-L — build the prompt, invoke the agent once, parse.
+
+    Returns (verdict, findings, detail, agent_result, metrics)."""
     role_path = Path(__file__).resolve().parent.parent.parent \
         / "prompts" / "reviewer.md"
     role = role_path.read_text() if role_path.exists() else ""
@@ -140,14 +175,18 @@ def _review(conf: cfg.Config, watched: cfg.WatchedRepo, wt: Path,
         fh.write(prompt)
         prompt_path = Path(fh.name)
     try:
-        res = agent.run_agent(conf, wt, prompt_path, prompt, env)
+        res, metrics = agent.run_agent(conf, wt, prompt_path, prompt,
+                                       env)
     finally:
         prompt_path.unlink(missing_ok=True)
 
     if res.timed_out:
-        return "error", [], f"agent timed out after {conf.agent.timeout}s"
+        return ("error", [],
+                f"agent timed out after {conf.agent.timeout}s",
+                res, metrics)
     if res.exit_code != 0:
-        return "error", [], (f"agent exited {res.exit_code}: "
-                             f"{res.stderr.strip()[:200]}")
+        return ("error", [],
+                f"agent exited {res.exit_code}: "
+                f"{res.stderr.strip()[:200]}", res, metrics)
     verdict, findings = review.parse_verdict(res.stdout)
-    return verdict, findings, ""
+    return verdict, findings, "", res, metrics

@@ -46,6 +46,7 @@ def build_verdict_comment(
     result: str = "",
     note: str = "",
     validated_line: str = "",
+    metrics: str = "",
 ) -> str:
     """FR-P1 — the contractual verdict comment, written for humans
     and machines: the verdict states its consequence, a summary says
@@ -69,14 +70,34 @@ def build_verdict_comment(
             lines.append(f"- {mark} **{c.get('name', 'check')}** — "
                          f"{c.get('detail', '')}")
         lines.append("")
-    if findings:
+    major = [f for f in findings if f.get("severity") != "info"]
+    infos = [f for f in findings if f.get("severity") == "info"]
+    if major:
         lines.append("### Review findings")
-        for f in findings:
-            sev = f.get("severity", "info")
-            mark = _CHECK_ICONS.get(sev, "✅")
-            loc = f.get("name", "")
-            lines.append(f"- {mark} **{sev}** `{loc}` — "
-                         f"{f.get('detail', '')}")
+        for f in major:
+            sev = f.get("severity", "warning")
+            mark = _CHECK_ICONS.get(sev, "⚠️")
+            title = f.get("title") or f.get("detail", "")
+            lines.append(f"- {mark} **{sev}** `{f.get('name', '')}` — "
+                         f"**{title}**")
+            if f.get("impact"):
+                lines.append(f"  {f['impact']}")
+            elif f.get("detail"):
+                lines.append(f"  {f['detail']}")
+            if f.get("problem"):
+                lines += ["", "```python", str(f["problem"]).strip(),
+                          "```"]
+            if f.get("fix"):
+                lines += ["", "**Fix:**", "", "```python",
+                          str(f["fix"]).strip(), "```"]
+            lines.append("")
+    if infos:
+        lines += ["### ✅ Info (quick fixes)", "",
+                  "| File | Problem | Action |", "|---|---|---|"]
+        for f in infos:
+            lines.append(f"| `{f.get('name', '')}` | "
+                         f"{f.get('problem') or f.get('detail', '')} | "
+                         f"{f.get('action', '')} |")
         lines.append("")
     if result:
         lines.append(f"**Result:** {result}")
@@ -84,6 +105,8 @@ def build_verdict_comment(
         lines.append(f"**Note:** {note}")
     if validated_line:
         lines += ["", f"**Validated in sandbox:** {validated_line}"]
+    if metrics:
+        lines += ["", f"**Metrics:** {metrics}"]
     lines += ["", f"{MARKER_PREFIX}{head_sha[:7]} -->"]
     return "\n".join(lines)
 
@@ -117,7 +140,8 @@ def publish(conf: Any, watched: Any, env: dict[str, str],
             pr: int, verdict: str, checks: list[dict[str, Any]],
             head_sha: str, summary: str = "", result: str = "",
             note: str = "",
-            validated_line: str = "", dry_run: bool = False) -> dict:
+            validated_line: str = "", metrics: str = "",
+            dry_run: bool = False) -> dict:
     """Post/edit the verdict comment; approve when eligible.
 
     ``verdict`` is ``approve`` | ``changes_required`` | ``error``.
@@ -130,7 +154,7 @@ def publish(conf: Any, watched: Any, env: dict[str, str],
     body = build_verdict_comment(
         verdict, checks, head_sha, summary=summary,
         result=result, note=note,
-        validated_line=validated_line)
+        validated_line=validated_line, metrics=metrics)
 
     out = {"action": "dry-run", "url": None, "approved": False}
     if dry_run:
