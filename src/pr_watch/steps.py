@@ -216,13 +216,20 @@ def _bwrap_argv(step: Step, worktree: Path,
 
 def _docker_argv(step: Step, worktree: Path, senv: dict[str, str],
                  cont: cfg.ContainerLimits,
-                 name: str = "") -> list[str]:
+                 name: str = "",
+                 cache_dirs: tuple[str, ...] = ()) -> list[str]:
     """FR-D3 docker tier + FR-R4 resource caps."""
     argv = ["docker", "run", "--rm",
             "--network", "bridge" if step.net else "none",
             *(["--name", name] if name else []),
             "--read-only", "--tmpfs", "/tmp",
+            # run as the host uid — bind-mounted worktree/cache_dirs
+            # stay writable inside the container
+            "--user", str(os.getuid()),
             "-v", f"{worktree}:/work", "-w", "/work"]
+    for d in cache_dirs:                          # FR-D3 — same rule
+        if Path(d).is_dir():                      # as bwrap: only
+            argv += ["-v", f"{d}:{d}"]            # existing dirs
     if cont.cpus:
         argv += ["--cpus", cont.cpus]
     if cont.memory:
@@ -318,7 +325,8 @@ def run_steps(conf: cfg.Config, watched: cfg.WatchedRepo,
         elif watched.sandbox == "docker":
             container = f"pr-watch-{os.getpid()}-{idx}"
             full = _docker_argv(step, worktree, senv,
-                                conf.resources.container, container)
+                                conf.resources.container, container,
+                                conf.resources.cache_dirs)
         else:
             full = argv
         if conf.resources.systemd_scope and watched.sandbox != "docker":

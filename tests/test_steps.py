@@ -263,3 +263,18 @@ def test_run_steps_deadline_clamps_and_skips(wt, monkeypatch):
     assert seen[0] == 100.0                         # clamped to budget
     assert len(out.results) == 1                    # b never ran
     assert any(f["name"] == "step skipped" for f in out.findings)
+
+
+def test_docker_argv_mounts_cache_dirs_and_host_uid(wt):
+    """FR-D3 — cache_dirs mount rw into the container; the container
+    runs as the host uid so bind mounts stay writable."""
+    import os
+    (wt / "cache").mkdir()
+    argv = steps._docker_argv(
+        steps.Step("t", ("pytest",)),
+        wt, {}, cfg.ContainerLimits(cpus="1", memory="1g", pids=64),
+        name="c1", cache_dirs=(str(wt / "cache"), str(wt / "absent")))
+    assert argv[argv.index("--user") + 1] == str(os.getuid())
+    mounts = [argv[i + 1] for i, a in enumerate(argv) if a == "-v"]
+    assert f"{wt}/cache:{wt}/cache" in mounts
+    assert not any("absent" in m for m in mounts)   # skipped, not fatal

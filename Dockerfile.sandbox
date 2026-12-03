@@ -1,0 +1,21 @@
+# pr-watch-sandbox — image for `sandbox: docker` steps (SPEC.md FR-D3).
+# Runs PR-controlled validation steps; the runtime adds
+# --network none/--read-only/--cpus/--memory/--pids-limit per FR-R4.
+#
+# Build:  docker build -f Dockerfile.sandbox -t pr-watch-sandbox .
+# Configure: resources.container.image: pr-watch-sandbox
+#
+# Slim on purpose: python+node+git covers the common toolchains.
+# For a repo needing something else (JDK, go, cargo), extend this
+# file or point container.image at the matching official image.
+FROM python:3.12-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       nodejs npm git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# NOTE: the runtime forces `--user $(id -u)` (steps.py) so the
+# bind-mounted worktree and cache_dirs stay writable — no in-image
+# user is needed.
+WORKDIR /work
