@@ -30,6 +30,7 @@ resources:                     # FR-R — stay a good neighbor while you deploy
   validation_timeout: 1800     # FR-R3 — wall-clock cap per run, seconds
   max_prompt_bytes: 524288     # FR-R5 — prompt evidence bound
   systemd_scope: false         # FR-R6 — cgroup caps for bwrap/none steps
+                             #   (Linux/systemd only — keep false on macOS)
   cache_dirs: []               # FR-D3 — rw package-manager caches, e.g.
                              #   ~/.local/share/pnpm/store, ~/.npm, ~/.cache/pip
   container:                   # FR-R4 — only with sandbox: docker
@@ -42,4 +43,5 @@ watched_repos:
   - repo: owner/repo
     auto_approve: false        # FR-P2 — start false, promote after trust
     sandbox: bwrap             # docker | bwrap | none  (FR-D3)
+                             #   bwrap is Linux-only — use docker/none on macOS
     validate_command: []       # argv fallback when repo has no pr-watch.yaml
