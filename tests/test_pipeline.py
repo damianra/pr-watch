@@ -154,3 +154,21 @@ def test_validation_timeout_bounds_run(conf, cand, tmp_path,
     result = pipeline.validate(conf, {}, State(tmp_path / "st"), cand)
     assert result["verdict"] == "error"
     assert "validation_timeout" in result["detail"]
+
+
+def test_transient_error_is_non_terminal(conf, cand, tmp_path,
+                                         monkeypatch):
+    """FR-W4 — a checkout failure records `interrupted`, not a
+    terminal error, so the head re-enqueues next poll."""
+    monkeypatch.setattr(pipeline.checkout.Checkout, "worktree",
+                        lambda *a, **k: (_ for _ in ()).throw(
+                            pipeline.checkout.CheckoutError(
+                                "ref race")))
+    monkeypatch.setattr(pipeline.publish, "publish",
+                        lambda *a, **k: {"action": "x"})
+    state = State(tmp_path / "st")
+    result = pipeline.validate(conf, {}, state, cand)
+    assert result["verdict"] == "error"             # FR-P3 still posts
+    rec = state.record("a/b", 3)
+    assert rec.status == "interrupted"
+    assert state.needs_validation("a/b", 3, "abc1234")  # re-enqueued

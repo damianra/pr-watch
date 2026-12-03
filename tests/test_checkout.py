@@ -85,3 +85,31 @@ def test_cleanup_stale(co, monkeypatch):
     monkeypatch.setattr(ck, "_git", fake_git)
     assert checkout.cleanup_stale() == 1
     assert any("remove" in c and str(stale) in c for c in calls)
+
+
+def test_fetch_pr_head_retries_until_sha_lands(co, monkeypatch):
+    calls = []
+
+    def fake_git(env, *args, **kw):
+        calls.append(args)
+        verifies = sum("rev-parse" in c for c in calls)
+        if "rev-parse" in args and verifies == 1:
+            raise ck.CheckoutError("missing")
+        return "ok"
+
+    monkeypatch.setattr(ck, "_git", fake_git)
+    monkeypatch.setattr(ck.time, "sleep", lambda s: None)
+    co[0].fetch_pr_head("a/b", 7, expect="abc123")
+    assert sum("fetch" in c for c in calls) == 2    # refetched once
+
+
+def test_fetch_pr_head_gives_up(co, monkeypatch):
+    def fake_git(env, *args, **kw):
+        if "rev-parse" in args:
+            raise ck.CheckoutError("x")
+        return "ok"
+
+    monkeypatch.setattr(ck, "_git", fake_git)
+    monkeypatch.setattr(ck.time, "sleep", lambda s: None)
+    with pytest.raises(ck.CheckoutError):
+        co[0].fetch_pr_head("a/b", 7, expect="abc123")

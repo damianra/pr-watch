@@ -64,7 +64,10 @@ get approved* — as a single process runnable on a personal machine.
 - **FR-W3.** Draft PRs are skipped until marked ready.
 - **FR-W4.** A PR is enqueued when `(repo, pr_number, head_sha)` has no
   terminal record in state. A head SHA change re-enqueues the PR
-  (stale-head revalidation).
+  (stale-head revalidation). Transient infrastructure failures
+  (checkout/mirror/git-network errors) land as a non-terminal
+  `interrupted` record — the same head re-enqueues on the next poll
+  instead of being permanently skipped.
 - **FR-W5.** `adaptive_poll` (default false): when enabled and the
   queue stays empty across consecutive polls, the interval grows
   exponentially up to `poll_max` (default 4× `poll_interval`); any
@@ -77,7 +80,10 @@ get approved* — as a single process runnable on a personal machine.
 - **FR-C2.** Validation runs in an ephemeral `git worktree` at the PR
   head SHA, removed on completion (success or failure).
 - **FR-C3.** Forks: if the PR head lives on a fork, fetch
-  `refs/pull/<n>/head` from the base remote.
+  `refs/pull/<n>/head` from the base remote. The fetch verifies the
+  expected head SHA landed in the mirror (GitHub updates `refs/pull/*`
+  a few seconds after the REST API reports it); it retries briefly
+  before failing transiently.
 
 ### 3.3 Deterministic validation
 
@@ -232,10 +238,10 @@ get approved* — as a single process runnable on a personal machine.
 - **FR-S4.** `pr-watch status` prints the queue and last results;
   `pr-watch dry-run <pr>` validates without publishing.
 - **FR-S5.** `~/.local/state/pr-watch/` self-maintains: `state.json`
-  prunes records for closed PRs older than `state_ttl_days` (default
-  30), per-run logs rotate, and each run records duration, findings
-  count and step results — lightweight local telemetry for tuning,
-  no external sink.
+  prunes terminal records older than `state_ttl_days` (default 30)
+  at every startup; per-run data (duration, findings, step results,
+  tokens) lives in the FR-S6 `metrics.db` — the local telemetry
+  record, no external sink.
 - **FR-S6.** Each completed validation persists business metrics to a
   local SQLite database (`metrics.db` under `state_dir`, stdlib
   `sqlite3`, WAL mode): one `runs` row (verdict, duration, step
