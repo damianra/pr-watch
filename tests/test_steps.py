@@ -177,3 +177,24 @@ def test_summarize_diff_collapses_lockfile():
     assert "+x = 1" in out
     out2, notes2 = steps.signals.summarize_diff(diff, 40)
     assert "TRUNCATED" in out2 and notes2
+
+
+def test_docker_tier_names_and_removes_container(wt, monkeypatch):
+    """FR-D9 — docker steps get a --name and a post-run `rm -f` so a
+    SIGKILLed client on timeout can't orphan the container."""
+    (wt / "pr-watch.yaml").write_text("steps: [{argv: [x]}]\n")
+    conf = cfg.Config(github_user="x")
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(list(argv))
+        return proc.ProcResult(argv=tuple(argv), exit_code=0,
+                               stdout="ok", stderr="", timed_out=True,
+                               duration_s=0.1)
+
+    monkeypatch.setattr(steps.proc, "run", fake_run)
+    steps.run_steps(conf, _watched(sandbox="docker"), wt, {}, [], None)
+    run_argv, rm_argv = calls
+    i = run_argv.index("--name")
+    assert run_argv[i + 1].startswith("pr-watch-")
+    assert rm_argv == ["docker", "rm", "-f", run_argv[i + 1]]

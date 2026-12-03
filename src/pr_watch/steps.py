@@ -20,6 +20,7 @@ PR-controlled code.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -213,10 +214,12 @@ def _bwrap_argv(step: Step, worktree: Path,
 
 
 def _docker_argv(step: Step, worktree: Path, senv: dict[str, str],
-                 cont: cfg.ContainerLimits) -> list[str]:
+                 cont: cfg.ContainerLimits,
+                 name: str = "") -> list[str]:
     """FR-D3 docker tier + FR-R4 resource caps."""
     argv = ["docker", "run", "--rm",
             "--network", "bridge" if step.net else "none",
+            *(["--name", name] if name else []),
             "--read-only", "--tmpfs", "/tmp",
             "-v", f"{worktree}:/work", "-w", "/work"]
     if cont.cpus:
@@ -228,6 +231,18 @@ def _docker_argv(step: Step, worktree: Path, senv: dict[str, str],
     for k, v in senv.items():
         argv += ["-e", f"{k}={v}"]
     return argv + [cont.image or "pr-watch-sandbox:latest", *step.argv]
+
+
+def _rm_container(name: str, runtime_env: dict[str, str]) -> None:
+    """FR-D9 — best-effort `docker rm -f`: kills and removes the step's
+    container. --rm already handles clean exits; this covers the case
+    where the `docker run` client was SIGKILLed on timeout and the
+    container kept running orphaned inside the daemon."""
+    try:
+        proc.run(["docker", "rm", "-f", name], env=runtime_env,
+                 timeout=15)
+    except Exception:
+        pass                          # daemon down / name reuse — fine
 
 
 def _scope_wrap(argv: list[str],
@@ -280,16 +295,18 @@ def run_steps(conf: cfg.Config, watched: cfg.WatchedRepo,
                                        "(sandbox: none)"})
     related = _related_paths(sig or {})
 
-    for step in steps:
+    for idx, step in enumerate(steps):
         argv = list(step.argv)
         if step.scope == "related" and related:
             argv += related                     # FR-D7
+        container = ""
         if watched.sandbox == "bwrap":
             full = _bwrap_argv(step, worktree, senv,
                                conf.resources.cache_dirs)
         elif watched.sandbox == "docker":
+            container = f"pr-watch-{os.getpid()}-{idx}"
             full = _docker_argv(step, worktree, senv,
-                                conf.resources.container)
+                                conf.resources.container, container)
         else:
             full = argv
         if conf.resources.systemd_scope and watched.sandbox != "docker":
@@ -302,6 +319,9 @@ def run_steps(conf: cfg.Config, watched: cfg.WatchedRepo,
         proc_env = (runtime_env if watched.sandbox == "docker" else senv)
         res = proc.run(full, cwd=worktree, env=proc_env,
                        timeout=step.timeout, nice=conf.resources.nice)
+        if container:                           # FR-D9 — a timed-out
+            _rm_container(container, runtime_env)  # client leaves an
+                                                # orphan otherwise
         tail = (res.stderr or res.stdout).strip()[-_OUTPUT_TAIL:]
         out.results.append(StepResult(
             name=step.name, argv=tuple(argv), exit_code=res.exit_code,
